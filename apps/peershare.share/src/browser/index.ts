@@ -68,21 +68,53 @@ interface StoredGuest extends Omit<GuestIdentity, "privateKey"> {
   privateKey: Uint8Array;
 }
 
-/** The Guest's identity and whose mesh it belongs to; Close session clears it. */
+const toIdentity = (stored: StoredGuest): GuestIdentity => ({
+  ...stored,
+  privateKey: privateKeyFromProtobuf(stored.privateKey) as Ed25519PrivateKey,
+});
+
+/**
+ * The Guest's identities in IndexedDB: `guest:<sharer>` for each, and `guest` for which is in use.
+ * Before there could be several, `guest` held the one identity itself: it is still read, as the
+ * identity of its Sharer, and replaced by the pointer at the next save.
+ */
 export function idbGuestStore(): GuestStore {
   const db = store();
+  const pointer = async () => get<string | StoredGuest>("guest", db);
   return {
-    load: async () => {
-      const stored = await get<StoredGuest>("guest", db);
-      if (stored == null) return undefined;
-      return {
-        ...stored,
-        privateKey: privateKeyFromProtobuf(stored.privateKey) as Ed25519PrivateKey,
-      };
+    load: async (sharerPeerId) => {
+      const inUse = await pointer();
+      const legacy = typeof inUse === "object" && inUse != null ? inUse : undefined;
+      const peer = sharerPeerId ?? (typeof inUse === "string" ? inUse : legacy?.sharerPeerId);
+      if (peer == null) return undefined;
+      const stored = (await get<StoredGuest>(`guest:${peer}`, db)) ?? legacy;
+      return stored != null && stored.sharerPeerId === peer ? toIdentity(stored) : undefined;
     },
-    save: (identity) =>
-      set("guest", { ...identity, privateKey: privateKeyToProtobuf(identity.privateKey) }, db),
-    clear: () => del("guest", db),
+    save: async (identity) => {
+      await set(
+        `guest:${identity.sharerPeerId}`,
+        { ...identity, privateKey: privateKeyToProtobuf(identity.privateKey) },
+        db,
+      );
+      // The legacy single identity, if there is one, is another Sharer's: keep it under its own key.
+      const before = await pointer();
+      if (
+        typeof before === "object" &&
+        before != null &&
+        before.sharerPeerId !== identity.sharerPeerId
+      )
+        await set(`guest:${before.sharerPeerId}`, before, db);
+      await set("guest", identity.sharerPeerId, db);
+    },
+    clear: async (sharerPeerId) => {
+      const inUse = await pointer();
+      const legacy = typeof inUse === "object" && inUse != null ? inUse : undefined;
+      const current = typeof inUse === "string" ? inUse : legacy?.sharerPeerId;
+      const target = sharerPeerId ?? current;
+      if (target == null) return;
+      await del(`guest:${target}`, db);
+      if (current === target) await del("guest", db);
+    },
   };
 }
 

@@ -54,17 +54,22 @@ export function memoryKeyStore(): KeyStore & { current(): Ed25519PrivateKey | un
   };
 }
 
-/** A Guest identity kept in memory: a test's stand-in for IndexedDB. */
+/** The Guest's identities kept in memory: a test's stand-in for IndexedDB. */
 export function memoryGuestStore(): GuestStore & { current(): GuestIdentity | undefined } {
-  let identity: GuestIdentity | undefined;
+  const all = new Map<string, GuestIdentity>();
+  let inUse: string | undefined;
   return {
-    current: () => identity,
-    load: async () => identity,
-    save: async (i) => {
-      identity = i;
+    current: () => (inUse == null ? undefined : all.get(inUse)),
+    load: async (sharerPeerId) => all.get(sharerPeerId ?? inUse ?? ""),
+    save: async (identity) => {
+      all.set(identity.sharerPeerId, identity);
+      inUse = identity.sharerPeerId;
     },
-    clear: async () => {
-      identity = undefined;
+    clear: async (sharerPeerId) => {
+      const target = sharerPeerId ?? inUse;
+      if (target == null) return;
+      all.delete(target);
+      if (inUse === target) inUse = undefined;
     },
   };
 }

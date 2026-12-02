@@ -102,7 +102,7 @@ export class GuestManager {
     // reload on the invite link): come back with that key. startMember resumes the
     // membership and redeems the invite only if the hub no longer knows the key. A new
     // key would redeem the invite again, and a spent invite answers "already used".
-    const saved = await this.mesh.guestStore.load();
+    const saved = await this.mesh.guestStore.load(invite.sharerPeerId);
     const identity: GuestIdentity =
       saved != null && saved.sharerPeerId === invite.sharerPeerId
         ? {

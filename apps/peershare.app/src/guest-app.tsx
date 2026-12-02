@@ -12,20 +12,29 @@ import {
   guestFetchSlot,
   guestSocketSlot,
   hostSessionName,
+  Join,
   peershare,
   Resume,
 } from "@statewalker/peershare.share";
 import { browserMesh, idbSharerStore } from "@statewalker/peershare.share/browser";
-import { GuestScreen, PeerShareProvider } from "@statewalker/peershare.share-react";
+import { GuestScreen, PeerShareProvider, usePeerShare } from "@statewalker/peershare.share-react";
 import { useEffect, useRef, useState } from "react";
 import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
 import { followHosts, toHost } from "./host-sessions.js";
+import { loadInvitations, rememberInvitation } from "./invitations.js";
 import { listenForSockets, type SessionFrame, withSocketShim } from "./socket-channel.js";
 import { APP_SERVICE_KEY, openSession, randomSessionName } from "./vendor/session-shell/client.js";
 
 export function GuestApp({ config }: { config: PeerShareConfig }) {
   const [link] = useState(() => location.href);
+  // Another invite link opened in this tab changes only the fragment: the page would stay in
+  // the session of the first. A new link is a new page.
+  useEffect(() => {
+    const reload = () => location.reload();
+    window.addEventListener("hashchange", reload);
+    return () => window.removeEventListener("hashchange", reload);
+  }, []);
   const sharerName = (() => {
     try {
       return decodeInvite(link).sharerName;
@@ -54,8 +63,21 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
   const opened = useRef(new Map<string, Array<{ close(): Promise<void> }>>());
 
   useEffect(() => {
-    void rt.commands.call(Resume, undefined).promise;
-  }, [rt]);
+    const invite = (() => {
+      try {
+        return decodeInvite(link);
+      } catch {
+        return undefined;
+      }
+    })();
+    // The bare invite page: back into the session in use.
+    if (invite == null) void rt.commands.call(Resume, undefined).promise;
+    // The link of a Sharer this browser accepted before (the home page lists them): back in
+    // with the key it was accepted with, without a click. The invite itself is spent.
+    else if (loadInvitations(localStorage).some((i) => i.sharerPeerId === invite.sharerPeerId))
+      void rt.commands.call(Join, { link }).promise;
+    // A new invite: the page asks first. It never resumes another Sharer's session behind it.
+  }, [rt, link]);
 
   // Live connections (M9): the shim in each session frame asks for sockets here.
   useEffect(() => {
@@ -165,7 +187,33 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
 
   return (
     <PeerShareProvider rt={rt}>
+      <RememberInvitation link={link} />
       <GuestScreen link={link} sharerName={sharerName} frameFor={frameFor} />
     </PeerShareProvider>
   );
+}
+
+/**
+ * Notes, in this browser, each invitation that gets the Guest in: the home page lists them. The
+ * link is the page's own when it is that Sharer's invite; else what was kept, or the invite page.
+ */
+function RememberInvitation({ link }: { link: string }) {
+  const { guest } = usePeerShare();
+  const { stage, sharerPeerId, sharerName } = guest;
+  useEffect(() => {
+    if (stage !== "joined" || sharerPeerId == null) return;
+    const own = (() => {
+      try {
+        return decodeInvite(link).sharerPeerId === sharerPeerId ? link : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    rememberInvitation(localStorage, {
+      sharerPeerId,
+      sharerName: sharerName ?? "",
+      ...(own != null ? { link: own } : {}),
+    });
+  }, [stage, sharerPeerId, sharerName, link]);
+  return null;
 }

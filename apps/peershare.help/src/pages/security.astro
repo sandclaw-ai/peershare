@@ -368,6 +368,51 @@ import { u } from "../lib/url.ts";
     </li>
   </ul>
 
+  <h2 id="invitations">11. Invitations this browser remembers</h2>
+  <p>
+    When you accept an invite, PeerShare keeps it in this browser, so that the home page can list
+    it and you can go back without asking again. What is kept, and where:
+  </p>
+  <ul>
+    <li>
+      <strong>In <code>localStorage</code>:</strong> who invited you (the name they gave and their
+      peer ID), the invite link, and when you accepted and last opened it. No key.
+    </li>
+    <li>
+      <strong>In IndexedDB, as before:</strong> the key you joined with. It is what lets you in
+      again: the invite itself is single-use and already spent, so the link alone gets no one in.
+    </li>
+    <li>Nothing is sent anywhere. The list is not synced between browsers or kept on a server.</li>
+  </ul>
+  <p>What it means for security:</p>
+  <ul>
+    <li>
+      <strong>Whoever uses this browser profile can open the list, and go back in.</strong> It is
+      the same as before for staying joined (closing the tab does not log you out), now at a
+      glance. On a shared computer, use a private window (nothing is kept when it closes), or
+      delete the invitations when you are done.
+    </li>
+    <li>
+      <strong>Deleting is for ever.</strong> It removes the list entry and the key. The link then
+      reaches a spent invite, and only a new invite from the person gets you back in. Clearing
+      this site's data in the browser does the same.
+    </li>
+    <li>
+      <strong>Deleting does not tell the person.</strong> They keep listing you, as away, until
+      they revoke you. To end it on their side too, use <em>Close session</em> inside their
+      services, which tells them, or ask them to revoke you.
+    </li>
+    <li>
+      <strong>The list only opens this site's invite page.</strong> A name or link that something
+      else wrote into the browser's storage cannot send you to another website from it. The name
+      is shown as plain text.
+    </li>
+    <li>
+      <strong>The name is what the person called themselves.</strong> Two people can pick the same
+      name; the list tells them apart by their key, not by the name.
+    </li>
+  </ul>
+
   <h2 id="limits">What PeerShare does not protect against</h2>
   <div class="callout warn">
     <p>

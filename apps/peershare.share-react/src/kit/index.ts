@@ -5,6 +5,7 @@
 export * from "./diagnostics.js";
 export * from "./guest.js";
 export * from "./help-tip.js";
+export * from "./invitations.js";
 export * from "./people.js";
 export * from "./primitives.js";
 export * from "./proxy.js";

@@ -109,12 +109,14 @@ function toView(s: PeerShareSnapshot["sharer"]["services"][number]): Service {
 export interface SharerScreenProps {
   /** The local proxy's card (`ProxyCard`): the page that knows the proxy draws it. */
   proxy?: ReactNode;
+  /** The invitations this browser accepted (`AcceptedInvitations`): the page that stores them draws them. */
+  invitations?: ReactNode;
   /** This page's build, shown beside "Copy diagnostics". */
   version?: string;
 }
 
 /** The Sharer's page (scenarios S1–S7). */
-export function SharerScreen({ proxy, version }: SharerScreenProps = {}) {
+export function SharerScreen({ proxy, invitations, version }: SharerScreenProps = {}) {
   const snapshot = usePeerShare();
   const call = useCall();
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -136,6 +138,7 @@ export function SharerScreen({ proxy, version }: SharerScreenProps = {}) {
       sharing={snapshot.sharing.sharing}
       onSharingChange={(on) => void call(on ? StartSharing : StopSharing, undefined)}
       proxy={proxy}
+      invitations={invitations}
       services={services.map(toView)}
       guests={guests}
       invite={

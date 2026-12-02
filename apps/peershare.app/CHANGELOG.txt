@@ -6,6 +6,27 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.11.0 — 2026-12-02 — The invitations you accepted
+
+  Added
+  - The home page lists the invitations this browser accepted (who, and
+    when last opened), kept in localStorage, so a receiver can go back with
+    one click. "Open" opens the person's services again with the key it
+    joined with: no new invite. The trash button deletes one for ever, after
+    asking: the entry and the key are removed, and only a new invite gets
+    the guest back in. The help's "Why it is safe" says what is kept, and
+    what deleting does and does not do.
+
+  Changed
+  - A guest can come back to any Sharer they accepted, not only the last:
+    the browser keeps one key for each, where it kept one in all (the
+    earlier key is read as before). Opening an invite link of a Sharer you
+    know takes you in without a click; an invite link of a new Sharer asks
+    first, and no longer drops you into the session of another.
+  - Opening a second invite link in the tab that shows the first now loads
+    it. Before, only the fragment changed and the page stayed in the first
+    session.
+
 0.10.0 — 2026-12-02 — The browser extension starts without a reload
 
   Changed

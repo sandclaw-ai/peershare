@@ -10,15 +10,22 @@ import { createRuntime, StartSharing, sharedAcrossTabs } from "@statewalker/peer
 import {
   browserMesh,
   findExtension,
+  idbGuestStore,
   idbSharerStore,
   watchForExtension,
 } from "@statewalker/peershare.share/browser";
-import { PeerShareProvider, ProxyCard, SharerScreen } from "@statewalker/peershare.share-react";
+import {
+  AcceptedInvitations,
+  PeerShareProvider,
+  ProxyCard,
+  SharerScreen,
+} from "@statewalker/peershare.share-react";
 import { useEffect, useRef, useState } from "react";
 import { type BridgeDiagnosis, diagnoseBridge } from "./bridge-diagnosis.js";
 import { BUILD } from "./build.js";
 import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
+import { forgetInvitation, INVITATIONS_KEY, loadInvitations } from "./invitations.js";
 import {
   loadProxySettings,
   KEY as PROXY_SETTINGS_KEY,
@@ -41,6 +48,8 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
   const extension = useRef<ExtensionRelay | undefined>(undefined);
   const [extensionVersion, setExtensionVersion] = useState<string>();
   const latest = useRef(0);
+  // The invitations this browser accepted: a receiver who opens the home page sees whom to go back to.
+  const [accepted, setAccepted] = useState(() => loadInvitations(localStorage));
 
   const [log] = useState(() =>
     pageLog("hub", () => ({
@@ -103,6 +112,8 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
     const stopWatching = watchForExtension(useExtension);
     // Settings saved in another tab: whichever tab runs the hub uses them from now on.
     const onStorage = (event: StorageEvent) => {
+      // Accepted in another tab, or deleted there.
+      if (event.key === INVITATIONS_KEY) setAccepted(loadInvitations(localStorage));
       if (event.key !== PROXY_SETTINGS_KEY) return;
       const next = loadProxySettings(window);
       current.current = next;
@@ -126,6 +137,27 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
     <PeerShareProvider rt={rt}>
       <SharerScreen
         version={BUILD.version}
+        invitations={
+          <AcceptedInvitations
+            invitations={accepted.map((i) => ({
+              sharerPeerId: i.sharerPeerId,
+              sharerName: i.sharerName,
+              href: i.link,
+              lastOpened: new Date(i.lastOpenedAt),
+            }))}
+            onForget={async (sharerPeerId) => {
+              // The key first: an entry gone from the list must not leave a way back in. This
+              // page runs the hub, not a Guest, so the Guest's identity is deleted where it
+              // is kept. A session open in another tab ends with that tab.
+              try {
+                await idbGuestStore().clear(sharerPeerId);
+                setAccepted(forgetInvitation(localStorage, sharerPeerId));
+              } catch (error) {
+                log.error("invitation: could not be deleted", error);
+              }
+            }}
+          />
+        }
         proxy={
           <ProxyCard
             status={extensionVersion != null ? "extension" : (diagnosis ?? "unchecked")}

@@ -49,6 +49,8 @@ export interface SharerPageProps {
   onSharingChange?: (on: boolean) => void;
   /** The local proxy's card (`ProxyCard`), shown above the services. */
   proxy?: ReactNode;
+  /** The invitations this browser accepted (`AcceptedInvitations`), shown above everything else. */
+  invitations?: ReactNode;
   services: Service[];
   guests: Guest[];
   /** The last Invite made, shown while `inviteOpen`. */
@@ -140,6 +142,7 @@ export function SharerPage(props: SharerPageProps) {
 
       <main className="mx-auto grid max-w-5xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section className="grid content-start gap-4">
+          {props.invitations}
           {proxy}
           {!sharing && (
             <Alert variant="warning">

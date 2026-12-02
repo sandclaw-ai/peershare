@@ -44,8 +44,17 @@ export interface GuestIdentity {
   relayAddrs: string[];
 }
 
+/**
+ * The Guest's identities, one per Sharer whose invite was accepted, and which one is in use (the
+ * last saved: what a page without an invite resumes). A Guest who accepted two invites can
+ * come back to either: an invite is single-use, so the key it was redeemed with is what lets
+ * the Guest in again.
+ */
 export interface GuestStore {
-  load(): Promise<GuestIdentity | undefined>;
+  /** The identity for `sharerPeerId`; without one, the identity in use. */
+  load(sharerPeerId?: string): Promise<GuestIdentity | undefined>;
+  /** Keeps it, and makes it the one in use. */
   save(identity: GuestIdentity): Promise<void>;
-  clear(): Promise<void>;
+  /** Forgets the identity for `sharerPeerId`; without one, the one in use. */
+  clear(sharerPeerId?: string): Promise<void>;
 }
