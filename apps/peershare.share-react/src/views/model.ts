@@ -1,4 +1,5 @@
 import { checkServiceTarget, type TargetRefusal } from "@statewalker/httpeers-share";
+import type { Bookmark } from "@statewalker/peershare.share";
 /**
  * PeerShare's domain, as the screens see it. No React here.
  * Words as in `apps/peershare-protos/GLOSSARY.md`.
@@ -29,6 +30,8 @@ export interface Service {
   warnings: Warning[];
   /** Shown to guests although it forbids being framed (`ServiceDraft.allowFraming`). */
   allowFraming?: boolean;
+  /** Pages proposed to guests (`ServiceDraft.bookmarks`). */
+  bookmarks?: Bookmark[];
 }
 
 export interface Guest {
@@ -78,6 +81,8 @@ export interface ServiceDraft {
   isDefault: boolean;
   /** Show it to guests although it forbids being framed (off by default: see the help's security#framing). */
   allowFraming?: boolean;
+  /** Pages inside the service, proposed to guests. */
+  bookmarks?: Bookmark[];
   /**
    * Any http(s) URL, public sites included, relayed by the browser extension (kind
    * `anywhere`). Off by default; the extension must allow it too, in its popup.

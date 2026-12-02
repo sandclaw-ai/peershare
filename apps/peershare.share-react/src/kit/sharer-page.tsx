@@ -211,6 +211,7 @@ export function SharerPage(props: SharerPageProps) {
                 target: editing.target,
                 isDefault: editing.isDefault,
                 allowFraming: editing.allowFraming === true,
+                bookmarks: editing.bookmarks ?? [],
                 anyUrl: editing.kind === "anywhere",
               }
             : undefined

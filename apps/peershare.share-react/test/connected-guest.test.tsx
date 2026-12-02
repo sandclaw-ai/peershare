@@ -48,7 +48,13 @@ function standInPeerShare(answer: GuestState["stage"] = "joined") {
   });
   rt.commands.listen(Join, (cmd) => joined(cmd.payload));
   let catalog = [
-    { id: "foo", name: "fooService", isDefault: true, paused: false },
+    {
+      id: "foo",
+      name: "fooService",
+      isDefault: true,
+      paused: false,
+      bookmarks: [{ label: "Orders", path: "/account/orders" }],
+    },
     { id: "wiki", name: "Team wiki", isDefault: false, paused: true },
   ];
   const setCatalog = (next: typeof catalog) => {
@@ -64,6 +70,32 @@ function standInPeerShare(answer: GuestState["stage"] = "joined") {
 }
 
 describe("GuestScreen", () => {
+  it("opens a pasted address or a Bookmark inside the Service", async () => {
+    const { rt } = standInPeerShare();
+    const frameFor = vi.fn((_service: { id: string }, path?: string) => ({
+      srcDoc: path ?? "start",
+    }));
+    render(
+      <PeerShareProvider rt={rt}>
+        <GuestScreen
+          link="https://x/invite#join=x&from=Dirk"
+          sharerName="Dirk"
+          frameFor={frameFor}
+        />
+      </PeerShareProvider>,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Join Dirk/ }));
+    });
+    const field = await screen.findByLabelText("Address in this service");
+    fireEvent.change(field, { target: { value: "http://shop.localhost/tenant/maps?x=1#y" } });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(frameFor.mock.lastCall?.[1]).toBe("/tenant/maps?x=1#y");
+
+    fireEvent.click(screen.getByRole("button", { name: "Orders" }));
+    expect(frameFor.mock.lastCall?.[1]).toBe("/account/orders");
+  });
+
   it("Join sends the link; the Viewer then lists Dirk's Services; Close session ends it", async () => {
     const { rt, joined, closed } = standInPeerShare();
     render(

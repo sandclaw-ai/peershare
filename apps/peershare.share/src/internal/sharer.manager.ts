@@ -6,6 +6,7 @@
 import {
   BRIDGE_GUEST_HEADER,
   BRIDGE_MARKER,
+  type CatalogEntry,
   PROBE_GUEST,
   type ProbeReport,
   probe,
@@ -13,6 +14,7 @@ import {
   serviceTable,
 } from "@statewalker/httpeers-share";
 import type { Upstream } from "@statewalker/webrun-http-proxy";
+import type { SharedCatalogEntry } from "../public/bookmarks.js";
 import { type DiagnosticsLog, noLog } from "../public/diagnostics.js";
 import type { UpstreamKind } from "../public/extension-points.js";
 import { refusesFraming, withoutFramingRules } from "../public/framing.js";
@@ -177,6 +179,7 @@ export class SharerManager {
         enabled: true,
         isDefault,
         ...(draft.allowFraming === true ? { allowFraming: true } : {}),
+        ...(draft.bookmarks?.length ? { bookmarks: draft.bookmarks } : {}),
       },
     ];
     await this.save();
@@ -202,6 +205,9 @@ export class SharerManager {
             isDefault: s.isDefault,
             // The form says; a caller that does not know the field keeps what was set.
             ...((draft.allowFraming ?? s.allowFraming) === true ? { allowFraming: true } : {}),
+            ...((draft.bookmarks ?? s.bookmarks)?.length
+              ? { bookmarks: draft.bookmarks ?? s.bookmarks }
+              : {}),
           }
         : s,
     );
@@ -249,7 +255,20 @@ export class SharerManager {
 
   /** The Sharer's `/s` mount: what Guests reach over the mesh. */
   mount() {
-    return serviceTable(() => this.entries(), { sharerName: () => this.state.name });
+    const table = serviceTable(() => this.entries(), { sharerName: () => this.state.name });
+    return async (request: Request): Promise<Response> => {
+      const response = await table(request);
+      const { pathname } = new URL(request.url);
+      if (pathname !== "/s/" && pathname !== "/s") return response;
+      // The table's catalog knows no Bookmarks: added here, per request as well.
+      const catalog = (await response.json()) as CatalogEntry[];
+      return Response.json(
+        catalog.map((entry): SharedCatalogEntry => {
+          const bookmarks = this.state.services.find((s) => s.id === entry.id)?.bookmarks;
+          return bookmarks == null ? entry : { ...entry, bookmarks };
+        }),
+      );
+    };
   }
 
   private entries(): ServiceEntry[] {

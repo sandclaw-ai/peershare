@@ -1,6 +1,7 @@
 /** PeerShare's commands (PLAN §2.2): what menus, views, other Features and AI tools call. */
 
 import { Command, passthrough } from "@statewalker/shared-commands";
+import type { SharedCatalogEntry } from "./bookmarks.js";
 import type { Result, ServiceDraft, SharerState } from "./types.js";
 
 const required = <P, R>(key: string) =>
@@ -91,10 +92,9 @@ export const Join = required<{ link: string }, GuestState>("peershare:join");
 /** Back in with the saved identity: no Invite needed (rung 10). */
 export const Resume = required<void, GuestState>("peershare:resume");
 export const GetGuest = required<void, GuestState>("peershare:get-guest");
-export const ListSharedServices = required<
-  void,
-  import("@statewalker/httpeers-share").CatalogEntry[]
->("peershare:list-shared-services");
+export const ListSharedServices = required<void, SharedCatalogEntry[]>(
+  "peershare:list-shared-services",
+);
 /** Leave, and forget the Guest's identity: coming back needs a new Invite. */
 export const CloseSession = required<void, GuestState>("peershare:close-session");
 

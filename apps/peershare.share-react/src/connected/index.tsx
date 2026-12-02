@@ -3,7 +3,6 @@
  * only through its commands. Nothing here knows about the mesh.
  */
 
-import type { CatalogEntry } from "@statewalker/httpeers-share";
 import {
   AddService,
   type AppRuntime,
@@ -21,6 +20,7 @@ import {
   RevokeGuest,
   SetDefault,
   SetName,
+  type SharedCatalogEntry,
   StartSharing,
   StopSharing,
   ToggleService,
@@ -99,6 +99,7 @@ function toView(s: PeerShareSnapshot["sharer"]["services"][number]): Service {
     health: s.enabled ? (s.health ?? "checking") : "disabled",
     warnings,
     ...(s.allowFraming === true ? { allowFraming: true } : {}),
+    ...(s.bookmarks != null ? { bookmarks: s.bookmarks } : {}),
   };
 }
 
@@ -167,8 +168,11 @@ export interface GuestScreenProps {
   link: string;
   /** The Sharer's name as the link states it, shown before joining. */
   sharerName: string;
-  /** What the frame shows for a Service: in the page, its isolated session origin. */
-  frameFor?: (service: ViewerTab) => { src?: string; srcDoc?: string };
+  /**
+   * What the frame shows for a Service: in the page, its isolated session origin, at `path`
+   * when the Guest opened one.
+   */
+  frameFor?: (service: ViewerTab, path?: string) => { src?: string; srcDoc?: string };
 }
 
 /** A Guest's page (scenarios G1–G4): the invite and its outcomes, then the Viewer. */
@@ -184,8 +188,11 @@ export function GuestScreen({ link, sharerName, frameFor }: GuestScreenProps) {
   const [problem, setProblem] = useState<string>();
   const [declined, setDeclined] = useState(false);
   const [closed, setClosed] = useState(false);
-  const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+  const [catalog, setCatalog] = useState<SharedCatalogEntry[]>([]);
   const [selected, setSelected] = useState<string>();
+  // The page opened last in each Service. `n` counts, so that opening the same one again
+  // (after clicking away inside the frame) loads it again.
+  const [opened, setOpened] = useState<Record<string, { path: string; n: number }>>({});
 
   const revoked = guest.stage === "revoked";
   // Revoked is shown in the Viewer, in place of the service: the Guest was in it.
@@ -255,7 +262,12 @@ export function GuestScreen({ link, sharerName, frameFor }: GuestScreenProps) {
     );
   }
 
-  const services: ViewerTab[] = catalog.map((c) => ({ id: c.id, name: c.name, paused: c.paused }));
+  const services: ViewerTab[] = catalog.map((c) => ({
+    id: c.id,
+    name: c.name,
+    paused: c.paused,
+    ...(c.bookmarks != null ? { bookmarks: c.bookmarks } : {}),
+  }));
   return (
     <GuestViewer
       sharerName={name}
@@ -265,17 +277,21 @@ export function GuestScreen({ link, sharerName, frameFor }: GuestScreenProps) {
       revoked={revoked}
       shareHref={shareHref}
       onSelect={setSelected}
+      onOpenAddress={(id, path) =>
+        setOpened((all) => ({ ...all, [id]: { path, n: (all[id]?.n ?? 0) + 1 } }))
+      }
       onCloseSession={async () => {
         await call(CloseSession, undefined);
         setClosed(true);
       }}
       renderService={(service) => (
         <iframe
+          key={`${service.id} ${opened[service.id]?.n ?? 0}`}
           title={`${service.name}, shared by ${name}`}
           className="w-full flex-1 border-0"
           // A srcdoc frame shares this page's origin: static text only, never the
           // Sharer's words (a Service name is theirs to choose).
-          {...(frameFor?.(service) ?? {
+          {...(frameFor?.(service, opened[service.id]?.path) ?? {
             srcDoc: `<!doctype html><p style="font-family:system-ui;margin:2rem">Opening…</p>`,
           })}
         />

@@ -49,6 +49,7 @@ export async function dirkSharesClaudiaViews(init: ScenarioInit): Promise<void> 
   await dirk.tab.getByLabel("Your name").fill("Dirk");
   await dirk.tab.getByLabel("Name", { exact: true }).fill("fooService");
   await dirk.tab.getByLabel("Address", { exact: true }).fill(init.appOrigin);
+  await dirk.tab.getByLabel("Bookmarks (optional)").fill("Orders | /account/orders");
   await dirk.tab.getByRole("button", { name: "Share service" }).click();
   await dirk.tab.getByRole("heading", { name: "fooService" }).waitFor();
   // Its Probe, through the proxy: the badge says it works.
@@ -78,6 +79,26 @@ export async function dirkSharesClaudiaViews(init: ScenarioInit): Promise<void> 
   // through Dirk's tab and the Bridge, to the app, and back (M9).
   await frame.getByText("live: pong").waitFor({ timeout: 30_000 });
   expect(new URL(frame.url()).origin).not.toBe(init.pageOrigin);
+  // Pages inside the service: Dirk's Bookmark, then a pasted address (its host is dropped).
+  const opened = async (path: string) => {
+    for (let i = 0; i < 300; i++) {
+      const found = claudia.tab.frames().find((f) => {
+        if (!init.sessionUrl.test(f.url())) return false;
+        const url = new URL(f.url());
+        return `${url.pathname}${url.search}` === path;
+      });
+      if (found != null) return found.getByText(`at ${path}`).waitFor({ timeout: 30_000 });
+      await claudia.tab.waitForTimeout(100);
+    }
+    throw new Error(`no Viewer frame at ${path}`);
+  };
+  await claudia.tab.getByRole("button", { name: "Orders" }).click();
+  await opened("/account/orders");
+  await claudia.tab
+    .getByLabel("Address in this service")
+    .fill("http://shop.localhost/tenant/maps?x=1");
+  await claudia.tab.getByRole("button", { name: "Open", exact: true }).click();
+  await opened("/tenant/maps?x=1");
   // And Dirk sees who joined.
   await dirk.tab.keyboard.press("Escape");
   await dirk.tab.getByRole("dialog").waitFor({ state: "hidden", timeout: 5_000 });
@@ -129,8 +150,9 @@ export async function startDirksApp(): Promise<{ origin: string; close(): Promis
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     // A live channel, opened the way apps do: to their own host.
     res.end(`<!doctype html><html><head><title>Dirk's app</title></head><body>
-<h1 id=hello>hello from Dirk's app</h1><p id=live>live: waiting</p>
+<h1 id=hello>hello from Dirk's app</h1><p id=live>live: waiting</p><p id=path></p>
 <script>
+document.getElementById("path").textContent = "at " + location.pathname + location.search;
 const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/live");
 ws.onopen = () => ws.send("ping");
 ws.onmessage = (e) => { document.getElementById("live").textContent = "live: " + e.data; };

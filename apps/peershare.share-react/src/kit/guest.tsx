@@ -1,3 +1,4 @@
+import { addressPath, type Bookmark } from "@statewalker/peershare.share";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,6 +12,7 @@ import {
   Button,
   Card,
   cn,
+  Input,
   Tabs,
   TabsContent,
   TabsList,
@@ -31,7 +33,7 @@ import {
   Sparkles,
   WifiOff,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { DiagnosticsButton } from "./diagnostics.js";
 import { HelpTip } from "./help-tip.js";
 import { Alert, AlertDescription } from "./primitives.js";
@@ -307,6 +309,8 @@ export interface ViewerTab {
   id: string;
   name: string;
   paused: boolean;
+  /** Pages the Sharer proposes. */
+  bookmarks?: Bookmark[];
 }
 
 export interface GuestViewerProps {
@@ -321,6 +325,8 @@ export interface GuestViewerProps {
   onCloseSession?: () => void;
   /** The selected service itself: the isolated session's iframe in the app, a stand-in here. */
   renderService?: (service: ViewerTab) => ReactNode;
+  /** Open a page of a service: a pasted address or a Bookmark. Without it, no address bar. */
+  onOpenAddress?: (serviceId: string, path: string) => void;
   /** PeerShare's sharing page, for a Guest to share their own services (`/` by default). */
   shareHref?: string;
 }
@@ -354,6 +360,7 @@ export function GuestViewer({
   onSelect,
   onCloseSession,
   renderService = () => null,
+  onOpenAddress,
   shareHref,
 }: GuestViewerProps) {
   const service = services.find((s) => s.id === selected) ?? services[0];
@@ -380,6 +387,13 @@ export function GuestViewer({
   } else {
     body = (
       <div className={cn("flex flex-1 flex-col", presence === "offline" && "opacity-50")}>
+        {onOpenAddress != null && (
+          <AddressBar
+            key={service.id}
+            bookmarks={service.bookmarks ?? []}
+            onOpen={(path) => onOpenAddress(service.id, path)}
+          />
+        )}
         {renderService(service)}
       </div>
     );
@@ -445,6 +459,56 @@ export function GuestViewer({
         body
       )}
     </Tabs>
+  );
+}
+
+/** The page inside the service: paste its address, or pick one the Sharer proposes. */
+function AddressBar({
+  bookmarks,
+  onOpen,
+}: {
+  bookmarks: Bookmark[];
+  onOpen: (path: string) => void;
+}) {
+  const [address, setAddress] = useState("");
+  // The Sharer's data: read like a pasted address, so it stays inside the service.
+  const open = (input: string) => {
+    const path = addressPath(input);
+    if (path != null) onOpen(path);
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
+      <form
+        className="flex min-w-60 flex-1 gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          open(address);
+        }}
+      >
+        <Input
+          aria-label="Address in this service"
+          value={address}
+          placeholder="Paste an address or path"
+          className="h-8 font-mono text-xs"
+          onChange={(e) => setAddress(e.target.value)}
+        />
+        <Button type="submit" size="sm" variant="outline" disabled={addressPath(address) == null}>
+          Open
+        </Button>
+      </form>
+      {bookmarks.map((b) => (
+        <Button
+          key={`${b.label} ${b.path}`}
+          type="button"
+          size="sm"
+          variant="secondary"
+          title={b.path}
+          onClick={() => open(b.path)}
+        >
+          {b.label}
+        </Button>
+      ))}
+    </div>
   );
 }
 

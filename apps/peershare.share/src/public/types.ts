@@ -1,6 +1,7 @@
 /** PeerShare's domain, as views and other Features see it (GLOSSARY.md). */
 
 import type { Health, ProbeCause, ProbeWarning } from "@statewalker/httpeers-share";
+import type { Bookmark } from "./bookmarks.js";
 
 export interface ServiceDraft {
   name: string;
@@ -14,6 +15,8 @@ export interface ServiceDraft {
    * default; see `framing.ts` and the help's "security#framing".
    */
   allowFraming?: boolean;
+  /** Pages the Sharer proposes to Guests. */
+  bookmarks?: Bookmark[];
 }
 
 export interface SharedService {
@@ -25,6 +28,8 @@ export interface SharedService {
   isDefault: boolean;
   /** See `ServiceDraft.allowFraming`. */
   allowFraming?: boolean;
+  /** See `ServiceDraft.bookmarks`. */
+  bookmarks?: Bookmark[];
   /** The last Probe, or `checking` while one runs. */
   health?: Health | "checking" | "disabled";
   /**

@@ -14,13 +14,13 @@ import {
   startMember,
 } from "@statewalker/httpeers-member";
 import {
-  type CatalogEntry,
   decodeInvite,
   isSharerOffline,
   joinOutcome,
   openTunnel,
   type TunnelSocket,
 } from "@statewalker/httpeers-share";
+import type { SharedCatalogEntry } from "../public/bookmarks.js";
 import type { GuestConnecting, GuestStage, GuestState } from "../public/commands.js";
 import { type DiagnosticsLog, describeError, noLog } from "../public/diagnostics.js";
 import type { GuestIdentity, MeshInit } from "../public/mesh.js";
@@ -136,7 +136,7 @@ export class GuestManager {
     return this.enter(identity, undefined, true);
   }
 
-  async catalog(): Promise<CatalogEntry[]> {
+  async catalog(): Promise<SharedCatalogEntry[]> {
     const res = await this.fetch("/s/");
     return res.ok ? res.json() : [];
   }

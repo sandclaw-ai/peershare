@@ -1,3 +1,4 @@
+export * from "./bookmarks.js";
 export * from "./commands.js";
 export * from "./diagnostics.js";
 export * from "./extension.js";

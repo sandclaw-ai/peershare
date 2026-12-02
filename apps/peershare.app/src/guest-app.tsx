@@ -92,9 +92,9 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
   };
 
   /** One isolated origin per Service, opened the first time it is shown. */
-  const frameFor = (service: { id: string }) => {
+  const frameFor = (service: { id: string }, path?: string) => {
     const url = sessions[service.id];
-    if (url != null) return { src: url };
+    if (url != null) return { src: path != null ? new URL(path, url).href : url };
     void openSession({
       origin: (name) => config.sessionOrigin.replace("{name}", name),
       services: [

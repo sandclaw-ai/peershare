@@ -1,3 +1,4 @@
+import { formatBookmarks, parseBookmarks } from "@statewalker/peershare.share";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -406,6 +407,8 @@ export function ServiceForm({
   onCancel,
 }: ServiceFormProps) {
   const [draft, setDraft] = useState(initial);
+  // Kept as typed; read into the draft on Save.
+  const [bookmarkText, setBookmarkText] = useState(() => formatBookmarks(initial.bookmarks));
   // Exactly one service is the Default: with no other service, this one has to be it.
   const onlyOne = !services.some((s) => s.id !== self?.id);
   // Turning the Default off hands it on: to the first other service, as the logic does.
@@ -419,6 +422,7 @@ export function ServiceForm({
   // Shown once Save was tried, then kept current: fixing the draft clears them.
   const current = submitted == null ? undefined : validateDraft(draft, services, self?.id);
   const errors = current != null && !current.ok ? current.errors : {};
+  const pages = parseBookmarks(bookmarkText, draft.target.trim());
   return (
     <form
       noValidate
@@ -427,9 +431,17 @@ export function ServiceForm({
         e.preventDefault();
         const check = validateDraft(draft, services, self?.id);
         setSubmitted(check);
-        if (check.ok)
+        if (check.ok && pages.invalid.length === 0)
           onSubmit(
-            { ...draft, name: draft.name.trim(), isDefault: onlyOne || draft.isDefault },
+            {
+              ...draft,
+              name: draft.name.trim(),
+              isDefault: onlyOne || draft.isDefault,
+              // Left out when there never were any; an empty list clears them.
+              ...(pages.bookmarks.length > 0 || initial.bookmarks != null
+                ? { bookmarks: pages.bookmarks }
+                : {}),
+            },
             check.kind,
           );
       }}
@@ -499,6 +511,28 @@ export function ServiceForm({
             address.
           </p>
         )}
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="service-bookmarks">Bookmarks (optional)</Label>
+        <textarea
+          id="service-bookmarks"
+          rows={3}
+          value={bookmarkText}
+          placeholder="Orders | /account/orders"
+          className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-[3px]"
+          aria-invalid={pages.invalid.length > 0}
+          onChange={(e) => setBookmarkText(e.target.value)}
+        />
+        <p
+          className={cn(
+            "text-xs",
+            pages.invalid.length > 0 ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {pages.invalid.length > 0
+            ? `Not an address of this service: ${pages.invalid.join(", ")}`
+            : "Pages your guests can open with one click. One per line: Label | path or full URL."}
+        </p>
       </div>
       <Label className="flex items-center justify-between gap-3 rounded-lg border p-3 font-normal">
         <span className="grid gap-0.5">
