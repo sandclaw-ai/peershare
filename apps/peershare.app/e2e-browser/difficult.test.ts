@@ -172,7 +172,7 @@ describe("the Difficult App, shared", () => {
               : (seen[name]?.status ?? "missing");
         const detail = seen?.[name]?.detail ?? "";
         table.push(
-          `${label.padEnd(22)} ${flagText.padEnd(28)} ${name.padEnd(15)} want ${want}, got ${got}`,
+          `${label.padEnd(22)} ${flagText.padEnd(28)} ${name.padEnd(15)} want ${want}, got ${got}${detail ? `  (${detail.replace(/\s+/g, " ").slice(0, 160)})` : ""}`,
         );
         if (got !== want)
           mismatches.push(`${label} [${flagText}] ${name}: want ${want}, got ${got} ${detail}`);
