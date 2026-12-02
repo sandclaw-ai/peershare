@@ -7,7 +7,12 @@
 
 import type { ExtensionRelay } from "@statewalker/peershare.share";
 import { createRuntime, StartSharing, sharedAcrossTabs } from "@statewalker/peershare.share";
-import { browserMesh, findExtension, idbSharerStore } from "@statewalker/peershare.share/browser";
+import {
+  browserMesh,
+  findExtension,
+  idbSharerStore,
+  watchForExtension,
+} from "@statewalker/peershare.share/browser";
 import { PeerShareProvider, ProxyCard, SharerScreen } from "@statewalker/peershare.share-react";
 import { useEffect, useRef, useState } from "react";
 import { type BridgeDiagnosis, diagnoseBridge } from "./bridge-diagnosis.js";
@@ -85,14 +90,17 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
   useEffect(() => {
     void rt.commands.call(StartSharing, undefined).promise;
     if (fromLink) void check();
-    void findExtension().then((found) => {
+    const useExtension = (found: Awaited<ReturnType<typeof findExtension>>) => {
       log.info(
         "extension:",
         found != null ? `found, ${found.version} (${found.commit ?? "unknown"})` : "not installed",
       );
       extension.current = found;
       setExtensionVersion(found?.version);
-    });
+    };
+    void findExtension().then(useExtension);
+    // Installed or updated while this page is open: found without a reload.
+    const stopWatching = watchForExtension(useExtension);
     // Settings saved in another tab: whichever tab runs the hub uses them from now on.
     const onStorage = (event: StorageEvent) => {
       if (event.key !== PROXY_SETTINGS_KEY) return;
@@ -101,7 +109,10 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
       setSettings(next);
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      stopWatching();
+      window.removeEventListener("storage", onStorage);
+    };
   }, []);
 
   const save = (next: Settings) => {

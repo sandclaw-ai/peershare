@@ -17,7 +17,15 @@ import { type JsonResponse, requestToJson, responseFromJson } from "./wire.js";
 const version = chrome.runtime.getManifest().version;
 const hello = { channel: EXTENSION_CHANNEL, version, commit: COMMIT, protocol: EXTENSION_PROTOCOL };
 
-window.addEventListener("message", (event) => {
+/**
+ * A page can hold more than one copy of this script: the one from when the page loaded, and the
+ * one the background worker starts after an install or an update. The earlier copy's extension is
+ * gone (its calls fail with "Extension context invalidated"), so the newer tells it to stand down.
+ */
+const RETIRE = "sandclaw-peershare-proxy-retire";
+window.dispatchEvent(new CustomEvent(RETIRE));
+
+const onMessage = (event: MessageEvent) => {
   if (event.source !== window) return;
   const data = event.data;
   if (data?.channel !== EXTENSION_CHANNEL || data.type !== "connect") return;
@@ -43,6 +51,10 @@ window.addEventListener("message", (event) => {
   window.postMessage({ ...hello, type: "connected", id: data.id }, location.origin, [
     channel.port2,
   ]);
+};
+window.addEventListener("message", onMessage);
+window.addEventListener(RETIRE, () => window.removeEventListener("message", onMessage), {
+  once: true,
 });
 
 // For a page that asked before this script ran.

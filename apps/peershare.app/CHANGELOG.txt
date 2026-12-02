@@ -6,6 +6,17 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.10.0 — 2026-12-02 — The browser extension starts without a reload
+
+  Changed
+  - After installing or updating the browser extension (0.4.0), the page
+    finds it by itself: the Local proxy card says "Browser extension
+    connected" within a second or two. Before, the tab had to be reloaded,
+    because Chrome starts an extension's script only in pages loaded after
+    it. The extension now starts it in the open PeerShare tabs, and the page
+    keeps listening for it. Whoever has an older extension reloads once,
+    to get this version.
+
 0.9.0 — 2026-12-02 — Apps that check where a request came from
 
   Added
@@ -13,6 +24,9 @@ package.json's; the page's diagnostics name it, with the git commit.
     default): a page's attempt to register a service worker succeeds. The
     app's worker never runs. For apps that fail when it cannot be
     registered.
+  - The Difficult App checks the proxy's rewrite (referer-check,
+    sec-fetch-check) and the service worker stand-in (sw-register,
+    sw-needs-worker, which no switch can fix).
   - The help's "Why it is safe" lists what the proxy's rewrite of Origin,
     Referer and Sec-Fetch-Site costs, and what the scripts PeerShare adds to
     pages can do.
@@ -35,12 +49,17 @@ package.json's; the page's diagnostics name it, with the git commit.
     guests can reach them. It can be switched while sharing.
   - The Difficult App (apps/difficult.app), a test app with every awkward
     thing on a switch, and a browser test that holds PeerShare to what each
-    needs.
+    needs. The test shows why a feature failed, next to what was expected.
 
   Changed
   - Uploads and other POSTs with a body work in Chromium: the body is read
     whole before it goes to the proxy, which does not speak HTTP/2.
   - A guest's page picks up a host added while they are in.
+  - Proxy 0.2.0: each guest's cookie jar keeps cookies by name, domain and
+    path, like a browser's, instead of by name only. Two hosts of one app
+    that both set "session" no longer overwrite each other, and a login
+    host's cookie for the whole domain reaches the app. Re-run the proxy
+    script to get it.
 
 0.7.0 — 2026-12-02 — Pages inside a shared service
 

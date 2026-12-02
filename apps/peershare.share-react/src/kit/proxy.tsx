@@ -132,7 +132,8 @@ function SettingsForm({
               mode”.
             </li>
             <li>
-              Click “Load unpacked”, choose the unzipped folder, then reload this page.{" "}
+              Click “Load unpacked” and choose the unzipped folder. This page finds it by itself; if
+              it does not, reload it.{" "}
               <a className="underline" href={EXTENSION_HELP} target="_blank" rel="noreferrer">
                 More about the extension
               </a>

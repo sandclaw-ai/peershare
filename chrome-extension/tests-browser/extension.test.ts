@@ -8,7 +8,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { type BrowserContext, chromium } from "playwright";
+import { type BrowserContext, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const dist = join(import.meta.dirname, "../dist");
@@ -62,9 +62,11 @@ async function askThroughExtension(
   path: string,
   target: string | null,
   send: { method: string; body?: string } = { method: "GET" },
+  open?: Page,
 ) {
-  const tab = await context.newPage();
-  await tab.goto(page);
+  // A tab that is already open is used as it is; else a new one.
+  const tab = open ?? (await context.newPage());
+  if (open == null) await tab.goto(page);
   return tab.evaluate(
     async ({ path, target, send }) => {
       const channel = "sandclaw-peershare-proxy";
@@ -134,6 +136,48 @@ describe("the extension in Chromium", () => {
       body: '{"id":"r"}',
     });
     expect(answer).toMatchObject({ status: 200, text: 'posted {"id":"r"}' });
+  });
+
+  // A content script runs only in pages loaded after it: the tabs open when the extension is
+  // installed or updated get it started by the background worker (`startInOpenTabs`, on
+  // `onInstalled`). Playwright cannot install an extension into a running browser, so this does
+  // what that does, by hand: finds the tab with the manifest's patterns, and starts the script
+  // in it, where a copy already runs (an update leaves the old one). The old copy must stand down.
+  it("starts the script in an open tab, finds it by the manifest's patterns, and leaves one copy answering", async () => {
+    const tab = await context.newPage();
+    await tab.goto(page);
+    const [worker] = context.serviceWorkers();
+    const started = await worker?.evaluate(async (url) => {
+      const patterns =
+        chrome.runtime.getManifest().content_scripts?.flatMap((c) => c.matches ?? []) ?? [];
+      const tabs = await chrome.tabs.query({ url: patterns });
+      const found = tabs.find((t) => t.url === url);
+      if (found?.id == null) return false;
+      await chrome.scripting.executeScript({ target: { tabId: found.id }, files: ["content.js"] });
+      return true;
+    }, `${page}/`);
+    expect(started).toBe(true);
+    // One answer to one `connect`: the copy from page load stood down.
+    const answers = await tab.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          let connected = 0;
+          const id = crypto.randomUUID();
+          window.addEventListener("message", (e) => {
+            if (e.source === window && e.data?.type === "connected" && e.data.id === id)
+              connected++;
+          });
+          window.postMessage(
+            { channel: "sandclaw-peershare-proxy", type: "connect", id },
+            location.origin,
+          );
+          setTimeout(() => resolve(connected), 800);
+        }),
+    );
+    expect(answers).toBe(1);
+    const answer = await askThroughExtension("/hello", service, { method: "GET" }, tab);
+    expect(answer).toMatchObject({ status: 200, text: "service at /hello" });
+    await tab.close();
   });
 
   it("refuses a public target", async () => {

@@ -1,6 +1,14 @@
 SandClaw.ai PeerShare Proxy (Chrome extension) — changes
 =========================================================
 
+0.4.0 — 2026-12-02
+
+  Changed
+  - No page reload after installing or updating the extension: it starts
+    in the PeerShare tabs that are already open (the new "scripting"
+    permission, which Chrome asks nothing for). An update replaces the
+    earlier copy in the page instead of leaving two.
+
 0.3.0 — 2026-11-20
 
   Added

@@ -56,6 +56,29 @@ export function findExtension(
   });
 }
 
+/**
+ * Calls `onFound` whenever an extension announces itself after the page has loaded: installed
+ * while the page is open, updated, or restarted. `findExtension` looks once, at the start, and
+ * would leave the page without it until a reload. Returns what stops the watching.
+ */
+export function watchForExtension(
+  onFound: (relay: ExtensionRelay) => void,
+  init: { win?: Window } = {},
+): () => void {
+  const win = init.win ?? window;
+  const onMessage = (event: MessageEvent) => {
+    if (event.source !== win) return;
+    const data = event.data;
+    if (data?.channel !== EXTENSION_CHANNEL || data.protocol !== EXTENSION_PROTOCOL) return;
+    if (data.type !== "ready") return;
+    void findExtension({ win, timeoutMs: 2_000 }).then((relay) => {
+      if (relay != null) onFound(relay);
+    });
+  };
+  win.addEventListener("message", onMessage);
+  return () => win.removeEventListener("message", onMessage);
+}
+
 function relayOver(port: MessagePort, version: string, commit?: string): ExtensionRelay {
   let next = 0;
   const pending = new Map<
