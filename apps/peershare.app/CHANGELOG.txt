@@ -6,6 +6,26 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.8.0 — 2026-12-02 — Apps with several hosts
+
+  Added
+  - A service can list more addresses of the same app ("Other addresses
+    of this app"), a login host for one. Guests get a page of their own for
+    each, and the app's redirects between them are followed, so a login
+    that sends the browser to another host works.
+  - "Fix links and live connections": a small script put into the app's
+    pages that sends their fetch, XMLHttpRequest, EventSource, WebSocket,
+    links, forms and location changes to the app's other addresses to where
+    guests can reach them. It can be switched while sharing.
+  - The Difficult App (apps/difficult.app), a test app with every awkward
+    thing on a switch, and a browser test that holds PeerShare to what each
+    needs.
+
+  Changed
+  - Uploads and other POSTs with a body work in Chromium: the body is read
+    whole before it goes to the proxy, which does not speak HTTP/2.
+  - A guest's page picks up a host added while they are in.
+
 0.7.0 — 2026-12-02 — Pages inside a shared service
 
   Added

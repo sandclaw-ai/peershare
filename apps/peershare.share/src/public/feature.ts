@@ -2,6 +2,7 @@
 
 import { BRIDGE_MARKER, checkServiceTarget, createUpstream } from "@statewalker/httpeers-share";
 import type { CommandDeclaration } from "@statewalker/shared-commands";
+import { withBufferedBody } from "../internal/buffered-body.js";
 import { GuestManager } from "../internal/guest.manager.js";
 import { Model } from "../internal/model.js";
 import { SharerManager } from "../internal/sharer.manager.js";
@@ -255,14 +256,17 @@ function builtInKinds(init: PeerShareInit): UpstreamKind[] {
             headers: { [BRIDGE_MARKER]: "bridge-unreachable" },
           });
         }
-        return createUpstream({ kind: "bridged", target, bridge })(request);
+        return createUpstream({ kind: "bridged", target, bridge })(withBufferedBody(request));
       },
     },
     {
       id: "direct",
       label: "A website (https, with CORS)",
       check: (target) => checkServiceTarget("direct", target),
-      create: (target) => createUpstream({ kind: "direct", target }),
+      create: (target) => {
+        const upstream = createUpstream({ kind: "direct", target });
+        return (request) => upstream(withBufferedBody(request));
+      },
       // WebSockets are not subject to CORS: the Sharer's tab opens the site's own.
       socket: (target, path, protocols) =>
         new WebSocket(`${target.replace(/^http/, "ws").replace(/\/$/, "")}${path}`, protocols),

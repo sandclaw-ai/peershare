@@ -7,11 +7,13 @@
  * are accepted: `frames` maps each frame's window to its Service.
  */
 
-import type { GuestSocket } from "@statewalker/peershare.share";
+import { type GuestSocket, withHostPrefix } from "@statewalker/peershare.share";
 
 export interface SessionFrame {
   serviceId: string;
   origin: string;
+  /** Which of the Service's hosts this frame shows; 0 is its own address. */
+  hostIndex?: number;
 }
 
 export function listenForSockets(
@@ -26,7 +28,7 @@ export function listenForSockets(
 
     const socket = open()(
       frame.serviceId,
-      String(event.data.path),
+      withHostPrefix(frame.hostIndex ?? 0, String(event.data.path)),
       (event.data.protocols ?? []).map(String),
     );
     socket.onopen = () => port.postMessage({ event: "open", protocol: socket.protocol });

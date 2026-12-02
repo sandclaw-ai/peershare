@@ -18,6 +18,7 @@ import type { SharedCatalogEntry } from "../public/bookmarks.js";
 import { type DiagnosticsLog, noLog } from "../public/diagnostics.js";
 import type { UpstreamKind } from "../public/extension-points.js";
 import { refusesFraming, withoutFramingRules } from "../public/framing.js";
+import { hostOrigins, splitHostPath } from "../public/hosts.js";
 import type {
   LocalNetworkPermission,
   Result,
@@ -26,6 +27,7 @@ import type {
   SharerState,
   SharerStore,
 } from "../public/types.js";
+import { withPatch } from "./patch-injection.js";
 import { registersServiceWorker } from "./service-worker.js";
 
 export class SharerManager {
@@ -180,6 +182,8 @@ export class SharerManager {
         isDefault,
         ...(draft.allowFraming === true ? { allowFraming: true } : {}),
         ...(draft.bookmarks?.length ? { bookmarks: draft.bookmarks } : {}),
+        ...(draft.extraTargets?.length ? { extraTargets: draft.extraTargets } : {}),
+        ...(draft.patch === true ? { patch: true } : {}),
       },
     ];
     await this.save();
@@ -208,6 +212,10 @@ export class SharerManager {
             ...((draft.bookmarks ?? s.bookmarks)?.length
               ? { bookmarks: draft.bookmarks ?? s.bookmarks }
               : {}),
+            ...((draft.extraTargets ?? s.extraTargets)?.length
+              ? { extraTargets: draft.extraTargets ?? s.extraTargets }
+              : {}),
+            ...((draft.patch ?? s.patch) === true ? { patch: true } : {}),
           }
         : s,
     );
@@ -264,26 +272,79 @@ export class SharerManager {
       const catalog = (await response.json()) as CatalogEntry[];
       return Response.json(
         catalog.map((entry): SharedCatalogEntry => {
-          const bookmarks = this.state.services.find((s) => s.id === entry.id)?.bookmarks;
-          return bookmarks == null ? entry : { ...entry, bookmarks };
+          const service = this.state.services.find((s) => s.id === entry.id);
+          const extra = service?.extraTargets?.length ? service.extraTargets : undefined;
+          return {
+            ...entry,
+            ...(service?.bookmarks != null ? { bookmarks: service.bookmarks } : {}),
+            ...(service != null && extra != null
+              ? { origins: hostOrigins([service.target, ...extra]) }
+              : {}),
+          };
         }),
       );
     };
   }
 
   private entries(): ServiceEntry[] {
-    return this.state.services.map((s) => ({
-      id: s.id,
-      name: s.name,
-      enabled: s.enabled,
-      isDefault: s.isDefault,
-      upstream: s.allowFraming === true ? this.framable(s) : this.upstreamOf(s),
-      socket: (path: string, protocols: string[]) => {
-        const kind = this.kinds().get(s.kind);
-        if (kind?.socket == null) throw new Error(`${s.kind} cannot carry live connections`);
-        return kind.socket(s.target, path, protocols);
-      },
-    }));
+    return this.state.services.map((s) => {
+      const targets = [s.target, ...(s.extraTargets ?? [])];
+      return {
+        id: s.id,
+        name: s.name,
+        enabled: s.enabled,
+        isDefault: s.isDefault,
+        upstream: this.hostRouter(s, targets),
+        socket: (path: string, protocols: string[]) => {
+          const kind = this.kinds().get(s.kind);
+          if (kind?.socket == null) throw new Error(`${s.kind} cannot carry live connections`);
+          // A socket to another of the Service's hosts carries its prefix, like a request.
+          const { index, path: rest } = splitHostPath(path);
+          const target = targets[index];
+          if (target == null) throw new Error(`${s.name} has no host ${index}`);
+          return kind.socket(target, rest, protocols);
+        },
+      };
+    });
+  }
+
+  /**
+   * One Service's hosts as one Upstream: a request for host N (`/__peershare/hN/…`) goes to the
+   * Nth address, the others to the Service's own. Only addresses the Sharer listed can be named:
+   * a Guest picks a number, never an address. With the patch on, HTML pages carry its script.
+   */
+  private hostRouter(service: SharedService, targets: string[]): Upstream {
+    const hosts = hostOrigins(targets);
+    return async (request) => {
+      const url = new URL(request.url);
+      const { index, path } = splitHostPath(url.pathname);
+      const target = targets[index];
+      if (target == null) {
+        return new Response(`${service.name} has no host ${index}.`, {
+          status: 404,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      }
+      // The request as the app should get it: without the host's prefix, and with a body the
+      // Sharer's browser can send. A STREAMED body (what the mesh hands over) fails in Chromium
+      // unless the connection is HTTP/2, and the Bridge speaks HTTP/1.1: a POST of any size
+      // would be "Failed to fetch". So the body is read whole, here, as Firefox's is anyway.
+      const bodyless = request.method === "GET" || request.method === "HEAD";
+      const body = bodyless ? undefined : await request.arrayBuffer();
+      const forward =
+        path === url.pathname && bodyless
+          ? request
+          : new Request(new URL(`${path}${url.search}`, url.origin), {
+              method: request.method,
+              headers: request.headers,
+              body: body != null && body.byteLength > 0 ? body : undefined,
+              signal: request.signal,
+            });
+      const at = { ...service, target };
+      const upstream = service.allowFraming === true ? this.framable(at) : this.upstreamOf(at);
+      const response = await upstream(forward);
+      return service.patch === true ? withPatch(response, { self: index, hosts }) : response;
+    };
   }
 
   /**
@@ -314,7 +375,13 @@ export class SharerManager {
     const kind = this.kinds().get(draft.kind);
     if (kind == null) return { ok: false, reason: "unknown-kind" };
     const check = kind.check(draft.target);
-    return check.ok ? undefined : { ok: false, reason: check.reason };
+    if (!check.ok) return { ok: false, reason: check.reason };
+    // The other hosts are reached the same way, so the same kind must accept them.
+    for (const extra of draft.extraTargets ?? []) {
+      const accepted = kind.check(extra);
+      if (!accepted.ok) return { ok: false, reason: `extra-target: ${accepted.reason}` };
+    }
+    return undefined;
   }
 
   private save(): Promise<void> {

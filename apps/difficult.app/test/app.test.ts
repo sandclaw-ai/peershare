@@ -1,0 +1,92 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type DifficultApp, startDifficultApp } from "../src/app.ts";
+import { FEATURE_NAMES, FEATURES } from "../src/features.ts";
+
+let app: DifficultApp;
+beforeAll(async () => {
+  app = await startDifficultApp();
+});
+afterAll(() => app.close());
+
+// Node's fetch is what the Bridge is: not a browser.
+const get = (path: string, init?: RequestInit) =>
+  fetch(`${app.shopOrigin.replace("shop.difficult.localhost", "127.0.0.1")}${path}`, init);
+
+describe("Difficult App", () => {
+  it("names every feature, and says what each needs", () => {
+    for (const name of FEATURE_NAMES) {
+      expect(FEATURES[name].title).not.toBe("");
+      expect(FEATURES[name].why).not.toBe("");
+    }
+  });
+
+  it("serves its page, with the checks' configuration, and nothing strict by default", async () => {
+    const response = await get("/");
+    expect(response.headers.get("x-frame-options")).toBeNull();
+    expect(response.headers.get("content-security-policy")).toBeNull();
+    const html = await response.text();
+    expect(html).toContain('id="results"');
+    expect(html).toContain('"features":[]');
+  });
+
+  it("changes while it runs: strict headers, a login, the checks on the page", async () => {
+    app.setFeatures(["frame-deny", "csp-self"]);
+    const strict = await get("/");
+    expect(strict.headers.get("x-frame-options")).toBe("DENY");
+    expect(strict.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(strict.headers.get("content-security-policy")).toContain("connect-src 'self'");
+    expect(await strict.text()).toContain('"features":["frame-deny","csp-self"]');
+
+    app.setFeatures(["login"]);
+    const login = await get("/anything", { redirect: "manual" });
+    expect(login.status).toBe(302);
+    expect(login.headers.get("location")).toContain(`${app.authOrigin}/login?return=`);
+    app.setFeatures([]);
+  });
+
+  it("walks the login: the login host sets a Domain cookie and its own `session`", async () => {
+    app.setFeatures(["login"]);
+    const back = `${app.shopOrigin}/cb`;
+    const authAt = app.authOrigin.replace("auth.difficult.localhost", "127.0.0.1");
+    const login = await fetch(`${authAt}/login?return=${encodeURIComponent(back)}`, {
+      redirect: "manual",
+    });
+    expect(login.headers.getSetCookie()).toEqual([
+      "sso=1; Domain=difficult.localhost; Path=/",
+      "session=auth; Path=/",
+    ]);
+    expect(login.headers.get("location")).toBe(back);
+    const denied = await get("/cb", { redirect: "manual" });
+    expect(denied.status).toBe(403);
+    const ok = await get("/cb", { redirect: "manual", headers: { cookie: "sso=1" } });
+    expect(ok.headers.get("set-cookie")).toBe("session=shop; Path=/");
+    app.setFeatures([]);
+  });
+
+  it("answers ranges, compression, uploads and streams", async () => {
+    const range = await get("/api/range", { headers: { range: "bytes=10-19" } });
+    expect(range.status).toBe(206);
+    expect(await range.text()).toBe("0123456789");
+    expect(((await (await get("/api/gzip")).json()) as { items: unknown[] }).items).toHaveLength(
+      2000,
+    );
+    const upload = await get("/api/upload", { method: "POST", body: new Uint8Array(70_000) });
+    expect(await upload.json()).toEqual({ size: 70_000 });
+    expect(await (await get("/api/sse")).text()).toBe(
+      "data: tick 1\n\ndata: tick 2\n\ndata: tick 3\n\n",
+    );
+  });
+
+  it("refuses a foreign Origin only while `origin-check` is on", async () => {
+    const post = () =>
+      get("/api/csrf", {
+        method: "POST",
+        body: "x",
+        headers: { origin: "https://peershare.example" },
+      });
+    expect((await post()).status).toBe(200);
+    app.setFeatures(["origin-check"]);
+    expect((await post()).status).toBe(403);
+    app.setFeatures([]);
+  });
+});

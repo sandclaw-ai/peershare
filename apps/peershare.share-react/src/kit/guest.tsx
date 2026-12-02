@@ -311,6 +311,8 @@ export interface ViewerTab {
   paused: boolean;
   /** Pages the Sharer proposes. */
   bookmarks?: Bookmark[];
+  /** The origins of the service's hosts, the first its own; only when it has more than one. */
+  origins?: string[];
 }
 
 export interface GuestViewerProps {

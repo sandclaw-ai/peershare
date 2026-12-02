@@ -77,3 +77,139 @@ describe("the catalog Guests read", () => {
     expect((await catalog())[0]).not.toHaveProperty("bookmarks");
   });
 });
+
+describe("a service with several hosts", () => {
+  /** A kind whose upstream says which target and path it got. */
+  function sharerWith(html = false) {
+    const seen: string[] = [];
+    const sockets: string[] = [];
+    const kind = {
+      check: (t: string) =>
+        t.startsWith("http") ? { ok: true } : { ok: false, reason: "not-http" },
+      create: (target: string) => async (request: Request) => {
+        const url = new URL(request.url);
+        seen.push(`${target} ${url.pathname}${url.search}`);
+        if (request.method === "POST") seen.push(`${target} body=${await request.text()}`);
+        return html
+          ? new Response(
+              "<!doctype html><html><head><title>x</title></head><body>hi</body></html>",
+              {
+                headers: { "content-type": "text/html", "content-length": "5" },
+              },
+            )
+          : new Response(`${target}${url.pathname}`);
+      },
+      socket: (target: string, path: string) => {
+        sockets.push(`${target} ${path}`);
+        return {} as WebSocket;
+      },
+    };
+    const sharer = new SharerManager(
+      { load: async () => undefined, save: async () => {} },
+      () => new Map([["direct", kind as unknown as UpstreamKind]]),
+    );
+    return { sharer, seen, sockets };
+  }
+  const draft = {
+    name: "Shop",
+    kind: "direct",
+    target: "https://shop.example",
+    extraTargets: ["https://auth.example"],
+  };
+
+  it("sends a request to the host its prefix names, and only to listed hosts", async () => {
+    const { sharer, seen } = sharerWith();
+    await sharer.ready;
+    await sharer.add(draft);
+    const mount = sharer.mount();
+    seen.length = 0;
+    const get = async (path: string) =>
+      (await mount(new Request(`http://hub/s/shop${path}`))).status;
+    expect(await get("/orders?a=1")).toBe(200);
+    expect(await get("/__peershare/h1/login?next=x")).toBe(200);
+    expect(await get("/__peershare/h2/x")).toBe(404);
+    expect(seen.filter((l) => !l.endsWith(" /")).sort()).toEqual([
+      "https://auth.example /login?next=x",
+      "https://shop.example /orders?a=1",
+    ]);
+  });
+
+  it("sends a POST body to the other host too", async () => {
+    const { sharer, seen } = sharerWith();
+    await sharer.ready;
+    await sharer.add(draft);
+    seen.length = 0;
+    const response = await sharer.mount()(
+      new Request("http://hub/s/shop/__peershare/h1/token", { method: "POST", body: "a=1" }),
+    );
+    expect(response.status).toBe(200);
+    expect(seen).toContain("https://auth.example body=a=1");
+  });
+
+  it("opens a socket at the host its prefix names", async () => {
+    const { sharer, sockets } = sharerWith();
+    await sharer.ready;
+    await sharer.add(draft);
+    const entry = (
+      sharer as unknown as { entries(): { socket(p: string, q: string[]): unknown }[] }
+    ).entries()[0];
+    entry?.socket("/live", []);
+    entry?.socket("/__peershare/h1/events", []);
+    expect(sockets).toEqual(["https://shop.example /live", "https://auth.example /events"]);
+    expect(() => entry?.socket("/__peershare/h5/x", [])).toThrow();
+  });
+
+  it("publishes the hosts' origins to Guests, and only when there are several", async () => {
+    const { sharer } = sharerWith();
+    await sharer.ready;
+    await sharer.add(draft);
+    await sharer.add({ name: "Solo", kind: "direct", target: "https://solo.example" });
+    const catalog = (await (
+      await sharer.mount()(new Request("http://hub/s/"))
+    ).json()) as SharedCatalogEntry[];
+    expect(catalog.find((c) => c.id === "shop")?.origins).toEqual([
+      "https://shop.example",
+      "https://auth.example",
+    ]);
+    expect(catalog.find((c) => c.id === "solo")).not.toHaveProperty("origins");
+  });
+
+  it("puts the patch's tag into HTML pages while it is on, and not when it is off", async () => {
+    const { sharer } = sharerWith(true);
+    await sharer.ready;
+    await sharer.add({ ...draft, patch: true });
+    const page = async (path: string) =>
+      (await sharer.mount()(new Request(`http://hub/s/shop${path}`))).text();
+    const first = await page("/");
+    expect(first).toMatch(
+      /<head><script src="\/_shell\/url-patch\.js" data-peershare="[^"]+"><\/script><title>/,
+    );
+    const config = /data-peershare="([^"]+)"/.exec(first)?.[1] ?? "";
+    expect(JSON.parse(decodeURIComponent(config))).toEqual({
+      self: 0,
+      hosts: ["https://shop.example", "https://auth.example"],
+    });
+    expect(
+      JSON.parse(
+        decodeURIComponent(
+          /data-peershare="([^"]+)"/.exec(await page("/__peershare/h1/"))?.[1] ?? "",
+        ),
+      ),
+    ).toMatchObject({ self: 1 });
+
+    // Switched off while sharing: the next page has no tag. A caller that omits it keeps it on.
+    await sharer.edit("shop", { ...draft });
+    expect(await page("/")).toContain("url-patch.js");
+    await sharer.edit("shop", { ...draft, patch: false });
+    expect(await page("/")).not.toContain("url-patch.js");
+  });
+
+  it("refuses an extra address its kind does not accept", async () => {
+    const { sharer } = sharerWith();
+    await sharer.ready;
+    expect(await sharer.add({ ...draft, extraTargets: ["ftp://x"] })).toEqual({
+      ok: false,
+      reason: "extra-target: not-http",
+    });
+  });
+});

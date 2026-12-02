@@ -1,6 +1,16 @@
 PeerShare Proxy — changes
 =========================
 
+0.2.0 — 2026-12-02
+
+  Changed
+  - Cookie jars behave like a browser's: a cookie is kept by name, domain
+    and path, host-only unless it has a Domain, and sent only where they
+    match; Max-Age and Expires are honoured. Two hosts of one app that both
+    set a cookie called "session" no longer overwrite each other, and a
+    login host's Domain cookie reaches the app's host. One jar per guest,
+    as before. (The Bridge's own jar kept name and value only.)
+
 0.1.2 — 2026-11-13
 
   Added

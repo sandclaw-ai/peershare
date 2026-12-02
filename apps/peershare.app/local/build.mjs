@@ -32,6 +32,7 @@ for (const [entry, file] of [
   ["sw.ts", "relay-sw.js"],
   ["relay.ts", "_shell/relay.js"],
   ["../../ws-shim.ts", "_shell/ws-shim.js"],
+  ["../../url-patch.ts", "_shell/url-patch.js"],
 ]) {
   await build({
     root: vendor,

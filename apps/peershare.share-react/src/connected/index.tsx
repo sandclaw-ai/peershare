@@ -100,6 +100,8 @@ function toView(s: PeerShareSnapshot["sharer"]["services"][number]): Service {
     warnings,
     ...(s.allowFraming === true ? { allowFraming: true } : {}),
     ...(s.bookmarks != null ? { bookmarks: s.bookmarks } : {}),
+    ...(s.extraTargets != null ? { extraTargets: s.extraTargets } : {}),
+    ...(s.patch === true ? { patch: true } : {}),
   };
 }
 
@@ -267,6 +269,7 @@ export function GuestScreen({ link, sharerName, frameFor }: GuestScreenProps) {
     name: c.name,
     paused: c.paused,
     ...(c.bookmarks != null ? { bookmarks: c.bookmarks } : {}),
+    ...(c.origins != null ? { origins: c.origins } : {}),
   }));
   return (
     <GuestViewer

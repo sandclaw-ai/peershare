@@ -17,6 +17,16 @@ export interface ServiceDraft {
   allowFraming?: boolean;
   /** Pages the Sharer proposes to Guests. */
   bookmarks?: Bookmark[];
+  /**
+   * More addresses of the same app, which it sends its pages to (a login host). Guests get one
+   * origin for each, and redirects between them are followed; see `hosts.ts`.
+   */
+  extraTargets?: string[];
+  /**
+   * Put a script into the app's HTML pages that sends its own calls to the other hosts
+   * (`fetch`, WebSocket, links) where they belong. Can be switched while sharing.
+   */
+  patch?: boolean;
 }
 
 export interface SharedService {
@@ -30,6 +40,10 @@ export interface SharedService {
   allowFraming?: boolean;
   /** See `ServiceDraft.bookmarks`. */
   bookmarks?: Bookmark[];
+  /** See `ServiceDraft.extraTargets`. */
+  extraTargets?: string[];
+  /** See `ServiceDraft.patch`. */
+  patch?: boolean;
   /** The last Probe, or `checking` while one runs. */
   health?: Health | "checking" | "disabled";
   /**

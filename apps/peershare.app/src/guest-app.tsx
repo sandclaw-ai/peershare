@@ -11,16 +11,18 @@ import {
   type GuestSocket,
   guestFetchSlot,
   guestSocketSlot,
+  hostSessionName,
   peershare,
   Resume,
 } from "@statewalker/peershare.share";
 import { browserMesh, idbSharerStore } from "@statewalker/peershare.share/browser";
 import { GuestScreen, PeerShareProvider } from "@statewalker/peershare.share-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
+import { followHosts, toHost } from "./host-sessions.js";
 import { listenForSockets, type SessionFrame, withSocketShim } from "./socket-channel.js";
-import { APP_SERVICE_KEY, openSession } from "./vendor/session-shell/client.js";
+import { APP_SERVICE_KEY, openSession, randomSessionName } from "./vendor/session-shell/client.js";
 
 export function GuestApp({ config }: { config: PeerShareConfig }) {
   const [link] = useState(() => location.href);
@@ -44,7 +46,12 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
     }).contribute(runtime);
     return runtime;
   });
-  const [sessions, setSessions] = useState<Record<string, string>>({});
+  // Each Service's session URLs: one per host, the Service's own address first, and the hosts
+  // they were opened for (a Sharer who adds a host while a Guest is in gets new sessions).
+  const [sessions, setSessions] = useState<Record<string, { hosts: string; urls: string[] }>>({});
+  // What `frameFor` has under way, and what it opened: it runs on every render.
+  const opening = useRef(new Set<string>());
+  const opened = useRef(new Map<string, Array<{ close(): Promise<void> }>>());
 
   useEffect(() => {
     void rt.commands.call(Resume, undefined).promise;
@@ -62,11 +69,14 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
             return "";
           }
         })();
-        const serviceId = Object.keys(sessions).find(
-          (id) => new URL(sessions[id] as string).origin === origin,
-        );
+        let hostIndex = 0;
+        const serviceId = Object.keys(sessions).find((id) => {
+          const at = (sessions[id]?.urls ?? []).findIndex((u) => new URL(u).origin === origin);
+          hostIndex = Math.max(at, 0);
+          return at >= 0;
+        });
         if (serviceId != null && iframe.contentWindow != null)
-          byWindow.set(iframe.contentWindow, { serviceId, origin });
+          byWindow.set(iframe.contentWindow, { serviceId, origin, hostIndex });
       }
       return byWindow;
     };
@@ -91,23 +101,66 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
     return fetcher;
   };
 
-  /** One isolated origin per Service, opened the first time it is shown. */
-  const frameFor = (service: { id: string }, path?: string) => {
-    const url = sessions[service.id];
-    if (url != null) return { src: path != null ? new URL(path, url).href : url };
-    void openSession({
-      origin: (name) => config.sessionOrigin.replace("{name}", name),
-      services: [
-        {
-          key: APP_SERVICE_KEY,
-          path: "/",
-          // The WebSocket shim goes first in every page (M9).
-          handler: async (request: Request) =>
-            withSocketShim(await guestFetch()(service.id, request)),
-        },
-      ],
-    }).then((session) => setSessions((s) => ({ ...s, [service.id]: session.url("/") })));
-    return { srcDoc: "<p style='font-family:system-ui;margin:2rem'>Opening…</p>" };
+  /**
+   * One isolated origin per Service, opened the first time it is shown: and one more for each
+   * further host of the app, named after it (`<name>`, `<name>-h1`…), so a page finds its
+   * siblings from its own name.
+   */
+  const frameFor = (
+    service: { id: string; origins?: string[] },
+    path?: string,
+  ): { src?: string; srcDoc?: string } => {
+    const origins = service.origins ?? [];
+    const hosts = JSON.stringify(origins);
+    const current = sessions[service.id];
+    const key = `${service.id} ${hosts}`;
+    if (current?.hosts !== hosts && !opening.current.has(key)) {
+      opening.current.add(key);
+      const base = randomSessionName();
+      const roots: (string | undefined)[] = [];
+      const made: Array<{ close(): Promise<void> }> = [];
+      void Promise.all(
+        Array.from({ length: Math.max(origins.length, 1) }, (_, index) =>
+          openSession({
+            name: hostSessionName(base, index),
+            origin: (name) => config.sessionOrigin.replace("{name}", name),
+            services: [
+              {
+                key: APP_SERVICE_KEY,
+                path: "/",
+                // The WebSocket shim goes first in every page (M9).
+                handler: async (request: Request) =>
+                  followHosts(
+                    await withSocketShim(
+                      await guestFetch()(service.id, await toHost(request, index)),
+                    ),
+                    request.url,
+                    index,
+                    origins,
+                    roots,
+                  ),
+              },
+            ],
+          }).then((session) => {
+            made.push(session);
+            roots[index] = session.url("/");
+            return session.url("/");
+          }),
+        ),
+      )
+        .then((urls) => {
+          // The sessions of an earlier host list are done with.
+          for (const old of opened.current.get(service.id) ?? []) void old.close().catch(() => {});
+          opened.current.set(service.id, made);
+          setSessions((s) => ({ ...s, [service.id]: { hosts, urls } }));
+        })
+        // Shown again next render, which tries again.
+        .catch(() => opening.current.delete(key));
+    }
+    // What is open, until what was asked for is: a changed host list does not blank the frame.
+    const url = current?.urls[0];
+    if (url == null) return { srcDoc: "<p style='font-family:system-ui;margin:2rem'>Opening…</p>" };
+    return { src: path != null ? new URL(path, url).href : url };
   };
 
   return (

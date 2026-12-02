@@ -1,0 +1,70 @@
+# Difficult App
+
+A web app that is hard to host anywhere but on its own machine, **on purpose**. It is PeerShare's
+test for what can be shared with a Guest, and with which of the Sharer's flags. Every feature
+that makes a site awkward to put behind another address is here, and each can be switched on and
+off while the app runs.
+
+Two hosts, both on `127.0.0.1` (`*.localhost` names resolve to the loopback):
+
+| Host | What |
+|---|---|
+| `shop.difficult.localhost:<port>` | the app: its page, its API, its WebSocket |
+| `auth.difficult.localhost:<port>` | its login host: another address of the same app |
+
+## The features
+
+| Feature | What is hard about it | Needs |
+|---|---|---|
+| `ws-own` | a WebSocket to the app's own host | – |
+| `sse` | a streamed response (server-sent events) | – |
+| `gzip` | compressed responses | – |
+| `range` | `Range` requests, `206 Partial Content` | – |
+| `upload` | a 1 MB POST | – |
+| `frame-deny` | `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'` | *Show it even if it forbids embedding* |
+| `login` | login on the other host: redirects there and back, a `Domain` cookie, two cookies called `session` | *Other addresses of this app* |
+| `fetch-other` | the page calls the login host with `fetch` and cookies | other address + *Fix links and live connections* |
+| `ws-other` | a WebSocket to the login host | other address + *Fix links and live connections* |
+| `csp-self` | a strict CSP: everything from `'self'` | – (use with `fetch-other`: the fix makes the call same-origin) |
+| `abs-nav` | links and `location` changes to the app's own absolute address | *Fix links and live connections* |
+| `origin-check` | refuses a POST whose `Origin` is not its own | **gap**: no flag fixes it yet |
+| `service-worker` | registers a ServiceWorker of its own | **gap**: no flag fixes it yet |
+
+`src/features.ts` is the one place this table is written; the test below reads it.
+
+## Run it by hand
+
+```sh
+pnpm --filter @statewalker/difficult.app start --features all
+```
+
+It prints the two addresses. Share the shop's in PeerShare, list the auth address under *Other
+addresses of this app*, and switch features at `http://shop.difficult.localhost:<port>/__difficult`.
+Open the shared page as a Guest: it lists each enabled feature as `pass` or `fail`.
+
+## The test
+
+`apps/peershare.app/e2e-browser/difficult.test.ts` shares the app through a local PeerShare
+(`local/serve.mjs`: page, session shell, relay, Bridge with cookie jars) to a Guest in Chromium,
+and walks a matrix of feature and flag combinations. It holds PeerShare to the table:
+
+- without a flag a feature needs, it **must fail** (else the flag is not needed, and the table is wrong);
+- with every flag it needs, it **must pass**;
+- a `gap` must fail, and the test says so when one starts to pass: move it out of `gap`.
+
+The browser cannot resolve `shop.difficult.localhost` or `auth.difficult.localhost` (as on a real
+Guest's computer), so a call that PeerShare does not carry has nowhere to go and fails.
+
+```sh
+cd apps/peershare.app && pnpm exec vitest run e2e-browser/difficult.test.ts
+```
+
+## Adding a difficulty
+
+1. Add it to `FEATURES` in `src/features.ts`, with what it `needs`.
+2. Add its server side to `src/app.ts` (a route, a header, a redirect) and its check to
+   `public/client.js` (it throws when the feature does not work).
+3. Add it to a configuration in the test.
+
+If PeerShare cannot make it work with any flag, mark it `gap: true`: the test keeps it honest
+until someone closes it.

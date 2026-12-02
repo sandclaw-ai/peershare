@@ -32,6 +32,10 @@ export interface Service {
   allowFraming?: boolean;
   /** Pages proposed to guests (`ServiceDraft.bookmarks`). */
   bookmarks?: Bookmark[];
+  /** The app's other addresses (`ServiceDraft.extraTargets`). */
+  extraTargets?: string[];
+  /** The URL patch is on (`ServiceDraft.patch`). */
+  patch?: boolean;
 }
 
 export interface Guest {
@@ -84,6 +88,16 @@ export interface ServiceDraft {
   /** Pages inside the service, proposed to guests. */
   bookmarks?: Bookmark[];
   /**
+   * Other addresses of the same app, one origin each for guests: a login host it redirects to.
+   * Reached the same way as the first (`validateDraft`'s kind).
+   */
+  extraTargets?: string[];
+  /**
+   * Put a script into the app's pages that sends their calls, links and WebSockets to the
+   * other addresses where they belong. Can be changed while sharing.
+   */
+  patch?: boolean;
+  /**
    * Any http(s) URL, public sites included, relayed by the browser extension (kind
    * `anywhere`). Off by default; the extension must allow it too, in its popup.
    */
@@ -132,6 +146,26 @@ export function validateDraft(
   const direct = checkServiceTarget("direct", target);
   if (direct.ok) return { ok: true, kind: "direct", target };
   return refuse(TARGET_REFUSALS[direct.reason] ?? "PeerShare cannot share this address.");
+}
+
+/**
+ * The app's other addresses, one per line. `invalid` holds the lines that are not an address
+ * reached the way the first one is: a guest's page could not tell them apart from it.
+ */
+export function parseExtraTargets(
+  text: string,
+  draft: ServiceDraft,
+): { targets: string[]; invalid: string[] } {
+  const first = validateDraft({ ...draft, name: "x" }, []);
+  const targets: string[] = [];
+  const invalid: string[] = [];
+  for (const line of text.split("\n").map((l) => l.trim())) {
+    if (line === "") continue;
+    const check = validateDraft({ ...draft, name: "x", target: line }, []);
+    if (!check.ok || !first.ok || check.kind !== first.kind) invalid.push(line);
+    else if (line !== draft.target.trim() && !targets.includes(line)) targets.push(line);
+  }
+  return { targets, invalid };
 }
 
 const TARGET_REFUSALS: Partial<Record<TargetRefusal, string>> = {

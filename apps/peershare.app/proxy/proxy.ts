@@ -5,11 +5,12 @@
 
 import { parseArgs } from "node:util";
 import { createBridge, type Listening, listenLoopback } from "@statewalker/httpeers-share/bridge";
+import { CookieJar } from "./cookie-jar.ts";
 
 export const HUB = "https://peershare.sandclaw.ai";
 
 /** The proxy's own version; each release has an entry in `CHANGELOG.txt`, next to this file. */
-export const PROXY_VERSION = "0.1.2";
+export const PROXY_VERSION = "0.2.0";
 
 declare const __PEERSHARE_PROXY_COMMIT__: string | undefined;
 /** The git commit it was built from (scripts/build-proxy.mjs); "dev" when run from source. */
@@ -57,7 +58,7 @@ export async function startProxy(o: ProxyOptions): Promise<Listening & { hubLink
   const listening = await listenLoopback(
     withVersion(
       withDecodedBodies(
-        createBridge({ token: o.key, allowedOrigins: o.origins, cookieJars: o.cookieJars }),
+        withJars(o.cookieJars, createBridge({ token: o.key, allowedOrigins: o.origins })),
       ),
     ),
     o.port,
@@ -97,6 +98,75 @@ export function withDecodedBodies(bridge: Bridge): Bridge {
  * by the page (added to what CORS exposes), so the hub's diagnostics say which
  * proxy it reached.
  */
+/**
+ * One browser-like cookie jar per Guest (`./cookie-jar.ts`), in place of the Bridge's own, which
+ * keeps name and value only. The Bridge runs with `cookieJars: false`; this reads the Guest and
+ * the target from the headers the Sharer's page sets, adds the `Cookie` header on the way in,
+ * and keeps `Set-Cookie` on the way out, as the Bridge's jar does (the page cannot read it).
+ */
+const GUEST_HEADER = "x-peershare-guest";
+const TARGET_HEADER = "x-peershare-target";
+const COOKIES_KEPT_HEADER = "x-peershare-cookies";
+
+/** The Bridge with a cookie jar per Guest, or as it is when `on` is false. */
+export function withJars(on: boolean, bridge: Bridge): Bridge {
+  return on ? withCookieJars(bridge) : bridge;
+}
+
+export function withCookieJars(bridge: Bridge): Bridge {
+  const jars = new Map<string, CookieJar>();
+  const handler = async (request: Request): Promise<Response> => {
+    const guest = request.headers.get(GUEST_HEADER);
+    const target = request.headers.get(TARGET_HEADER);
+    let url: URL | undefined;
+    try {
+      const from = new URL(request.url);
+      if (guest != null && target != null)
+        url = new URL(
+          `.${from.pathname}${from.search}`,
+          target.endsWith("/") ? target : `${target}/`,
+        );
+    } catch {
+      // Not a request the Bridge can serve: it says so itself.
+    }
+    if (guest == null || url == null) return bridge(request);
+    const jar = jars.get(guest) ?? jars.set(guest, new CookieJar()).get(guest);
+    if (jar == null) return bridge(request);
+
+    const cookie = jar.header(url);
+    let outgoing = request;
+    if (cookie != null) {
+      const headers = new Headers(request.headers);
+      headers.set("cookie", cookie);
+      const body = request.method === "GET" || request.method === "HEAD" ? null : request.body;
+      outgoing = new Request(request.url, {
+        method: request.method,
+        headers,
+        body,
+        ...(body != null ? { duplex: "half" as const } : {}),
+        signal: request.signal,
+      });
+    }
+    const response = await bridge(outgoing);
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length === 0) return response;
+    for (const c of cookies) jar.store(url, c);
+    const headers = new Headers(response.headers);
+    headers.delete("set-cookie");
+    headers.set(COOKIES_KEPT_HEADER, "kept");
+    const exposed = headers.get("access-control-expose-headers");
+    if (exposed != null)
+      headers.set("access-control-expose-headers", `${exposed}, ${COOKIES_KEPT_HEADER}`);
+    const nullBody = [101, 204, 205, 304].includes(response.status);
+    return new Response(nullBody ? null : response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  };
+  return Object.assign(handler, { sockets: bridge.sockets }) as Bridge;
+}
+
 export function withVersion(bridge: Bridge): Bridge {
   const handler = async (request: Request): Promise<Response> => {
     const response = await bridge(request);

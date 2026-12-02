@@ -222,7 +222,44 @@ export function navigationAllowed(referrer: string, selfOrigin: string): boolean
     return false;
   }
   if (from.origin === selfOrigin) return true;
+  // PEERSHARE EDIT: a Service with several hosts has one session per host
+  // (`<name>`, `<name>-h1`…), and the app sends the browser between them (a login host).
+  if (isSiblingSession(from.origin, selfOrigin)) return true;
   return isAllowedParentOrigin(from.origin, new URL(selfOrigin).hostname);
+}
+
+/**
+ * Are both origins sessions of ONE Service: the same name up to a `-h<N>` suffix, in the same
+ * zone, scheme and port? The name stands for the Guest's page that opened them; it is 130 random
+ * bits, and another session cannot claim it without knowing it.
+ */
+export function isSiblingSession(a: string, b: string): boolean {
+  const named = (origin: string) => {
+    let url: URL;
+    try {
+      url = new URL(origin);
+    } catch {
+      return undefined;
+    }
+    const dot = url.hostname.indexOf(".");
+    if (dot <= 0) return undefined;
+    const label = url.hostname.slice(0, dot);
+    const zone = url.hostname.slice(dot + 1);
+    if (!LABEL.test(label)) return undefined;
+    // Only sessions: this deployment's session zone, or a local shell's `*.localhost`.
+    if (zone !== SESSION_ZONE && zone !== "localhost") return undefined;
+    return { base: label.replace(/-h\d+$/, ""), zone, scheme: url.protocol, port: url.port };
+  };
+  const x = named(a);
+  const y = named(b);
+  return (
+    x != null &&
+    y != null &&
+    x.base === y.base &&
+    x.zone === y.zone &&
+    x.scheme === y.scheme &&
+    x.port === y.port
+  );
 }
 
 /** The shell's own files: fetched from the network, never answered by the app. */

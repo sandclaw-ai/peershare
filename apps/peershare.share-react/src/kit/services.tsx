@@ -37,6 +37,7 @@ import {
 import { type ReactNode, useState } from "react";
 import {
   type DraftCheck,
+  parseExtraTargets,
   type Service,
   type ServiceDraft,
   siteSettingsUrl,
@@ -409,6 +410,7 @@ export function ServiceForm({
   const [draft, setDraft] = useState(initial);
   // Kept as typed; read into the draft on Save.
   const [bookmarkText, setBookmarkText] = useState(() => formatBookmarks(initial.bookmarks));
+  const [extraText, setExtraText] = useState(() => (initial.extraTargets ?? []).join("\n"));
   // Exactly one service is the Default: with no other service, this one has to be it.
   const onlyOne = !services.some((s) => s.id !== self?.id);
   // Turning the Default off hands it on: to the first other service, as the logic does.
@@ -423,6 +425,7 @@ export function ServiceForm({
   const current = submitted == null ? undefined : validateDraft(draft, services, self?.id);
   const errors = current != null && !current.ok ? current.errors : {};
   const pages = parseBookmarks(bookmarkText, draft.target.trim());
+  const others = parseExtraTargets(extraText, draft);
   return (
     <form
       noValidate
@@ -431,7 +434,7 @@ export function ServiceForm({
         e.preventDefault();
         const check = validateDraft(draft, services, self?.id);
         setSubmitted(check);
-        if (check.ok && pages.invalid.length === 0)
+        if (check.ok && pages.invalid.length === 0 && others.invalid.length === 0)
           onSubmit(
             {
               ...draft,
@@ -440,6 +443,9 @@ export function ServiceForm({
               // Left out when there never were any; an empty list clears them.
               ...(pages.bookmarks.length > 0 || initial.bookmarks != null
                 ? { bookmarks: pages.bookmarks }
+                : {}),
+              ...(others.targets.length > 0 || initial.extraTargets != null
+                ? { extraTargets: others.targets }
                 : {}),
             },
             check.kind,
@@ -513,6 +519,28 @@ export function ServiceForm({
         )}
       </div>
       <div className="grid gap-1.5">
+        <Label htmlFor="service-others">Other addresses of this app (optional)</Label>
+        <textarea
+          id="service-others"
+          rows={2}
+          value={extraText}
+          placeholder="http://auth.shop.localhost"
+          className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-[3px]"
+          aria-invalid={others.invalid.length > 0}
+          onChange={(e) => setExtraText(e.target.value)}
+        />
+        <p
+          className={cn(
+            "text-xs",
+            others.invalid.length > 0 ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {others.invalid.length > 0
+            ? `Not an address reached the same way as the first: ${others.invalid.join(", ")}`
+            : "Where the app sends its pages, e.g. a login host. One per line. Guests open each in its own page, and the app's redirects between them work."}
+        </p>
+      </div>
+      <div className="grid gap-1.5">
         <Label htmlFor="service-bookmarks">Bookmarks (optional)</Label>
         <textarea
           id="service-bookmarks"
@@ -549,6 +577,35 @@ export function ServiceForm({
           checked={onlyOne || draft.isDefault}
           disabled={onlyOne}
           onCheckedChange={(on) => setDraft({ ...draft, isDefault: on })}
+        />
+      </Label>
+      <Label
+        className={cn(
+          "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
+          draft.patch === true && "border-warning/50 bg-warning/5",
+        )}
+      >
+        <span className="grid gap-1.5">
+          <Badge className="bg-destructive w-fit text-white">ADVANCED</Badge>
+          <span className="text-sm font-medium">Fix links and live connections</span>
+          <span className="text-muted-foreground text-xs">
+            Adds a small script to the app's pages. It sends the app's requests, WebSockets, links,
+            forms and redirects that name this app's addresses to where guests can reach them.
+            Without it, only the server's own redirects are followed. You can switch it while
+            sharing; guests reload to get it.
+          </span>
+          <span className="text-muted-foreground text-xs">
+            <span className="text-foreground font-medium">Technical:</span> a{" "}
+            <code>&lt;script src="/_shell/url-patch.js"&gt;</code> is put first in each HTML page
+            you serve. It changes <code>fetch</code>, <code>XMLHttpRequest</code>,{" "}
+            <code>EventSource</code>, <code>WebSocket</code>, <code>window.open</code> and
+            navigations to the app's addresses. It runs with the page's own rights, so it is part of
+            the app for your guests.
+          </span>
+        </span>
+        <Switch
+          checked={draft.patch === true}
+          onCheckedChange={(on) => setDraft({ ...draft, patch: on })}
         />
       </Label>
       <Label

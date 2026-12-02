@@ -1,0 +1,106 @@
+/**
+ * What makes the Difficult App difficult: each feature is one thing that breaks a website when
+ * it is not served from its own address, switched on and off while the app runs.
+ *
+ * `needs` says which of the Sharer's flags the feature takes to work for a Guest. It is the
+ * claim the end-to-end test (`apps/peershare.app/e2e-browser/difficult.test.ts`) holds
+ * PeerShare to: without a needed flag the feature must fail, with all of them it must pass.
+ * A `gap` is a feature PeerShare cannot yet make work with any flag: the test expects it to
+ * fail, and says so when it starts to pass, so the table here is updated and the gap closed.
+ */
+
+export interface Needs {
+  /** The login host is listed under "Other addresses of this app". */
+  extraHost?: boolean;
+  /** "Fix links and live connections" is on. */
+  patch?: boolean;
+  /** "Show it even if it forbids embedding" is on. */
+  allowFraming?: boolean;
+}
+
+export interface FeatureInfo {
+  title: string;
+  /** What fails for a Guest, in a sentence, when it is left unfixed. */
+  why: string;
+  needs: Needs;
+  /** No flag makes it work yet. */
+  gap?: boolean;
+}
+
+export const FEATURES = {
+  "ws-own": {
+    title: "WebSocket to the app's own host",
+    why: "A browser socket cannot go through a ServiceWorker; PeerShare's shim carries it.",
+    needs: {},
+  },
+  sse: {
+    title: "Server-sent events (a streamed response)",
+    why: "The response never ends; it must be relayed as it comes.",
+    needs: {},
+  },
+  gzip: {
+    title: "Compressed responses",
+    why: "A body the Bridge decoded must not keep its Content-Encoding.",
+    needs: {},
+  },
+  range: {
+    title: "Range requests (206 Partial Content)",
+    why: "Media players and downloads ask for pieces.",
+    needs: {},
+  },
+  upload: {
+    title: "A 1 MB upload",
+    why: "A request body is carried over the mesh.",
+    needs: {},
+  },
+  "frame-deny": {
+    title: "Refuses to be shown in a frame (X-Frame-Options, frame-ancestors)",
+    why: "Guests see every app inside the PeerShare page, so the browser shows an error.",
+    needs: { allowFraming: true },
+  },
+  "csp-self": {
+    title: "A strict Content-Security-Policy (everything from 'self')",
+    why: "The app's own policy blocks any call to another origin: with the patch, the call goes to the page's own origin instead (try it together with fetch-other and ws-other).",
+    needs: {},
+  },
+  login: {
+    title: "Login on another host (redirects there and back, a Domain cookie)",
+    why: "The redirect names the login host, which on a Guest's computer is not the app's.",
+    needs: { extraHost: true },
+  },
+  "fetch-other": {
+    title: "The page calls the login host (fetch, with cookies)",
+    why: "The call names the login host and the browser blocks it (CORS).",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-other": {
+    title: "WebSocket to the login host",
+    why: "The socket names the login host: on a Guest's computer, not the app's.",
+    needs: { extraHost: true, patch: true },
+  },
+  "abs-nav": {
+    title: "Links and location changes to the app's own absolute address",
+    why: "An absolute address leaves the Guest's session for their own computer.",
+    needs: { patch: true },
+  },
+  "origin-check": {
+    title: "Refuses a POST whose Origin is not its own (CSRF check)",
+    why: "The app sees the Sharer's PeerShare page as the Origin, not its own address.",
+    needs: {},
+    gap: true,
+  },
+  "service-worker": {
+    title: "Registers a ServiceWorker of its own",
+    why: "A session's origin already has PeerShare's worker, at the same scope.",
+    needs: {},
+    gap: true,
+  },
+} as const satisfies Record<string, FeatureInfo>;
+
+export type FeatureName = keyof typeof FEATURES;
+
+export const FEATURE_NAMES = Object.keys(FEATURES) as FeatureName[];
+
+export function isFeature(name: string): name is FeatureName {
+  return name in FEATURES;
+}

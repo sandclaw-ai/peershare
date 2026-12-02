@@ -1,6 +1,6 @@
 {
   "name": "@statewalker/peershare.app",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "description": "The standalone PeerShare page: /peer-share for the Sharer, /peer-share/invite for Guests.",
@@ -30,6 +30,7 @@
     "@libp2p/crypto": "catalog:",
     "@libp2p/identify": "catalog:",
     "@libp2p/websockets": "catalog:",
+    "@statewalker/difficult.app": "workspace:^",
     "@tailwindcss/vite": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
