@@ -45,6 +45,8 @@ describe("parseProxyArgs", () => {
       key: "",
       origins: DEFAULT_ORIGINS,
       cookieJars: true,
+      keepOrigin: false,
+      rewriteOnly: [],
     });
     expect(DEFAULT_ORIGINS).toEqual([
       "https://peershare.sandclaw.ai",
@@ -64,6 +66,16 @@ describe("parseProxyArgs", () => {
       key: "k",
       cookieJars: false,
     });
+  });
+});
+
+describe("parseProxyArgs, the origin rewrite", () => {
+  it("can be turned off, or limited to some apps", () => {
+    expect(parseProxyArgs(["--keep-origin"]).keepOrigin).toBe(true);
+    expect(
+      parseProxyArgs(["--rewrite-only", "http://a:1,http://b:2", "--rewrite-only", "http://c:3"])
+        .rewriteOnly,
+    ).toEqual(["http://a:1", "http://b:2", "http://c:3"]);
   });
 });
 

@@ -6,6 +6,22 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.9.0 — 2026-12-02 — Apps that check where a request came from
+
+  Added
+  - "Pretend its service worker is installed" (per service, off by
+    default): a page's attempt to register a service worker succeeds. The
+    app's worker never runs. For apps that fail when it cannot be
+    registered.
+  - The help's "Why it is safe" lists what the proxy's rewrite of Origin,
+    Referer and Sec-Fetch-Site costs, and what the scripts PeerShare adds to
+    pages can do.
+
+  Changed
+  - Proxy 0.3.0: apps that refuse a request whose Origin, Referer or
+    Sec-Fetch-Site is not their own now accept Guests' writes. SECURITY: see
+    the proxy's changelog; re-run the proxy script to get it.
+
 0.8.0 — 2026-12-02 — Apps with several hosts
 
   Added

@@ -7,6 +7,7 @@
  * PeerShare to: without a needed flag the feature must fail, with all of them it must pass.
  * A `gap` is a feature PeerShare cannot yet make work with any flag: the test expects it to
  * fail, and says so when it starts to pass, so the table here is updated and the gap closed.
+ * An `unsupported` feature is one no flag could fix, and is expected to fail for good.
  */
 
 export interface Needs {
@@ -16,6 +17,8 @@ export interface Needs {
   patch?: boolean;
   /** "Show it even if it forbids embedding" is on. */
   allowFraming?: boolean;
+  /** "Pretend its service worker is installed" is on. */
+  stubWorker?: boolean;
 }
 
 export interface FeatureInfo {
@@ -23,8 +26,10 @@ export interface FeatureInfo {
   /** What fails for a Guest, in a sentence, when it is left unfixed. */
   why: string;
   needs: Needs;
-  /** No flag makes it work yet. */
+  /** No flag makes it work yet: PeerShare could, and has not. */
   gap?: boolean;
+  /** No flag will: it needs something PeerShare cannot give a Guest. */
+  unsupported?: boolean;
 }
 
 export const FEATURES = {
@@ -85,15 +90,29 @@ export const FEATURES = {
   },
   "origin-check": {
     title: "Refuses a POST whose Origin is not its own (CSRF check)",
-    why: "The app sees the Sharer's PeerShare page as the Origin, not its own address.",
+    why: "Without the proxy's rewrite the app sees the Sharer's PeerShare page as the Origin.",
     needs: {},
-    gap: true,
   },
-  "service-worker": {
-    title: "Registers a ServiceWorker of its own",
-    why: "A session's origin already has PeerShare's worker, at the same scope.",
+  "referer-check": {
+    title: "Refuses a request whose Referer is not its own page",
+    why: "Without the proxy's rewrite the app sees the Sharer's PeerShare page as the Referer.",
     needs: {},
-    gap: true,
+  },
+  "sec-fetch-check": {
+    title: "Refuses a request that is not Sec-Fetch-Site: same-origin",
+    why: "Without the proxy's rewrite the app sees a cross-site request.",
+    needs: {},
+  },
+  "sw-register": {
+    title: "Registers a ServiceWorker of its own, and fails if it cannot",
+    why: "A page cannot register a worker for a Guest: the call is rejected. (Waiting for `ready` or reading `controller` works: PeerShare's own worker answers.)",
+    needs: { stubWorker: true },
+  },
+  "sw-needs-worker": {
+    title: "Needs its ServiceWorker to do something (here: answer a message)",
+    why: "The page's worker is PeerShare's own: the app's never runs, so nothing answers.",
+    needs: {},
+    unsupported: true,
   },
 } as const satisfies Record<string, FeatureInfo>;
 

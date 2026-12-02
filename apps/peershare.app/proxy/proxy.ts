@@ -6,11 +6,12 @@
 import { parseArgs } from "node:util";
 import { createBridge, type Listening, listenLoopback } from "@statewalker/httpeers-share/bridge";
 import { CookieJar } from "./cookie-jar.ts";
+import { ownPageFetch } from "./own-page.ts";
 
 export const HUB = "https://peershare.sandclaw.ai";
 
 /** The proxy's own version; each release has an entry in `CHANGELOG.txt`, next to this file. */
-export const PROXY_VERSION = "0.2.0";
+export const PROXY_VERSION = "0.3.0";
 
 declare const __PEERSHARE_PROXY_COMMIT__: string | undefined;
 /** The git commit it was built from (scripts/build-proxy.mjs); "dev" when run from source. */
@@ -29,6 +30,10 @@ export interface ProxyOptions {
   key: string;
   origins: string[];
   cookieJars: boolean;
+  /** Pass the browser's `Origin`, `Referer` and `Sec-Fetch-Site` on as they are. */
+  keepOrigin: boolean;
+  /** With `keepOrigin` off: rewrite only for these origins (empty: every target). */
+  rewriteOnly: string[];
 }
 
 export function parseProxyArgs(argv: string[]): ProxyOptions {
@@ -39,6 +44,8 @@ export function parseProxyArgs(argv: string[]): ProxyOptions {
       key: { type: "string", default: "" },
       origin: { type: "string", multiple: true },
       "no-cookie-jars": { type: "boolean", default: false },
+      "keep-origin": { type: "boolean", default: false },
+      "rewrite-only": { type: "string", multiple: true },
     },
   });
   const origins = (values.origin ?? [])
@@ -50,6 +57,11 @@ export function parseProxyArgs(argv: string[]): ProxyOptions {
     key: values.key,
     origins: origins.length > 0 ? origins : DEFAULT_ORIGINS,
     cookieJars: !values["no-cookie-jars"],
+    keepOrigin: values["keep-origin"],
+    rewriteOnly: (values["rewrite-only"] ?? [])
+      .flatMap((o) => o.split(","))
+      .map((o) => o.trim())
+      .filter(Boolean),
   };
 }
 
@@ -58,7 +70,14 @@ export async function startProxy(o: ProxyOptions): Promise<Listening & { hubLink
   const listening = await listenLoopback(
     withVersion(
       withDecodedBodies(
-        withJars(o.cookieJars, createBridge({ token: o.key, allowedOrigins: o.origins })),
+        withJars(
+          o.cookieJars,
+          createBridge({
+            token: o.key,
+            allowedOrigins: o.origins,
+            ...(o.keepOrigin ? {} : { fetchImpl: ownPageFetch({ only: o.rewriteOnly }) }),
+          }),
+        ),
       ),
     ),
     o.port,

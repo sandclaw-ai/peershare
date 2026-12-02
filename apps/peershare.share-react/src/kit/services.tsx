@@ -177,7 +177,8 @@ function WarningNote({ warning, kind }: { warning: Warning; kind: Service["kind"
           <p>
             Its page registers a service worker (for offline use, caching or an in-browser demo).
             Your guests' browsers can't install it through PeerShare, so whatever needs it fails for
-            them. The rest of the app works.
+            them. The rest of the app works. If it does not start for guests, edit the service and
+            turn on "Pretend its service worker is installed".
           </p>
         </AlertDescription>
       </Alert>
@@ -606,6 +607,27 @@ export function ServiceForm({
         <Switch
           checked={draft.patch === true}
           onCheckedChange={(on) => setDraft({ ...draft, patch: on })}
+        />
+      </Label>
+      <Label
+        className={cn(
+          "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
+          draft.stubServiceWorker === true && "border-warning/50 bg-warning/5",
+        )}
+      >
+        <span className="grid gap-1.5">
+          <Badge className="bg-destructive w-fit text-white">ADVANCED</Badge>
+          <span className="text-sm font-medium">Pretend its service worker is installed</span>
+          <span className="text-muted-foreground text-xs">
+            A page cannot register a service worker of its own for guests. Most apps carry on
+            without. Some fail when it cannot be registered: turned on, the app is told its worker
+            is installed, and runs without it, so it caches nothing and works offline for no one.
+            Leave it off unless the app does not start for guests.
+          </span>
+        </span>
+        <Switch
+          checked={draft.stubServiceWorker === true}
+          onCheckedChange={(on) => setDraft({ ...draft, stubServiceWorker: on })}
         />
       </Label>
       <Label

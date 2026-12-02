@@ -36,6 +36,8 @@ export interface Service {
   extraTargets?: string[];
   /** The URL patch is on (`ServiceDraft.patch`). */
   patch?: boolean;
+  /** The service worker stand-in is on (`ServiceDraft.stubServiceWorker`). */
+  stubServiceWorker?: boolean;
 }
 
 export interface Guest {
@@ -97,6 +99,11 @@ export interface ServiceDraft {
    * other addresses where they belong. Can be changed while sharing.
    */
   patch?: boolean;
+  /**
+   * Pretend the app's service worker is installed: its `register()` succeeds and `ready`
+   * resolves, though the worker never runs. For apps that fail without them. Off by default.
+   */
+  stubServiceWorker?: boolean;
   /**
    * Any http(s) URL, public sites included, relayed by the browser extension (kind
    * `anywhere`). Off by default; the extension must allow it too, in its popup.

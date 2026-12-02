@@ -35,6 +35,12 @@ function pingSocket(url) {
   });
 }
 
+async function protectedPost() {
+  const response = await fetch("/api/protected", { method: "POST", body: "x" });
+  if (!response.ok) throw new Error(`refused: ${response.status} ${await response.text()}`);
+  return "accepted";
+}
+
 const checks = {
   // Always: the page itself must still be inside the session.
   origin: async () => {
@@ -108,16 +114,23 @@ const checks = {
     return text;
   },
   "ws-other": () => pingSocket(`${cfg.authOrigin.replace(/^http/, "ws")}/live`),
-  "origin-check": async () => {
-    const response = await fetch("/api/csrf", { method: "POST", body: "x" });
-    if (!response.ok) throw new Error(`refused: ${response.status} ${await response.text()}`);
-    return "accepted";
+  // The three ask the app to refuse a request that does not look like its own page's.
+  "origin-check": () => protectedPost(),
+  "referer-check": () => protectedPost(),
+  "sec-fetch-check": () => protectedPost(),
+  "sw-register": async () => {
+    const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+    return `registered at ${registration.scope}`;
   },
-  "service-worker": async () => {
-    await navigator.serviceWorker.register("/sw.js");
+  "sw-needs-worker": async () => {
+    await navigator.serviceWorker.register("/sw.js").catch(() => {});
     await navigator.serviceWorker.ready;
-    const ping = await (await fetch("/api/ping")).json();
-    return JSON.stringify(ping);
+    const answer = new Promise((resolve) => {
+      navigator.serviceWorker.addEventListener("message", (e) => resolve(e.data), { once: true });
+    });
+    navigator.serviceWorker.controller?.postMessage("hello worker");
+    const reply = await Promise.race([answer, timeout(3000, "the worker's answer")]);
+    return String(reply);
   },
   "abs-nav": async () => {
     // Only arranged here: the test clicks the link, then looks at where it landed.

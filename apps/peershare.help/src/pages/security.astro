@@ -227,6 +227,147 @@ import { u } from "../lib/url.ts";
     </li>
   </ul>
 
+  <h2 id="own-page">9. What the proxy tells the app about who is asking, and what that costs</h2>
+  <p>
+    Your browser calls the local proxy from the PeerShare page, so a request would reach your
+    app carrying that page's <code>Origin</code>, <code>Referer</code> and
+    <code>Sec-Fetch-Site: cross-site</code>. An app that checks where a request came from (the
+    cross-site request forgery check most web frameworks make) refuses every one, and a guest
+    could not log in, save or post. So, from version 0.3.0, the proxy makes each request look like
+    the one the app's own page would have sent:
+  </p>
+  <ul>
+    <li>
+      <code>Origin</code> becomes the app's own origin on requests with a body, and is removed
+      from <code>GET</code> and <code>HEAD</code>;
+    </li>
+    <li><code>Referer</code> becomes the app's origin and <code>/</code>, where there was one;</li>
+    <li><code>Sec-Fetch-Site</code> becomes <code>same-origin</code>, where there was one.</li>
+  </ul>
+  <p>
+    Everything else the browser added (<code>Sec-Fetch-Mode</code>, <code>Sec-Fetch-Dest</code>,
+    the user agent, the language) is passed on as it is.
+  </p>
+  <div class="callout warn">
+    <h3>What this costs, in full</h3>
+    <ul>
+      <li>
+        <strong>The app's cross-site check no longer stands between the proxy and the app.</strong>
+        Before, a page that could call the proxy but was not the app's own (a script injected into
+        the PeerShare page, a page on another port of your machine, a stolen key) was stopped by
+        every app that checks <code>Origin</code>. Now a call the proxy lets through looks like
+        the app's own.
+      </li>
+      <li>
+        <strong>The proxy reaches any local address, not only what you share.</strong> The rewrite
+        applies to every target the caller names, including apps you are not sharing: your
+        notebook server, a database console, a router's page. Their cross-site defence is the
+        thing the rewrite removes, for callers the proxy lets in.
+      </li>
+      <li>
+        <strong>With the default settings, "the proxy lets in" includes every page on
+        <code>localhost</code>.</strong> The default allowed pages are PeerShare and
+        <code>http://localhost:*</code> and <code>http://127.0.0.1:*</code>. Any program on your
+        computer that serves a web page there can then call local apps with a request that passes
+        their <code>Origin</code> check. A key (<code>--key</code>) stops it: such a page does not
+        have it.
+      </li>
+      <li>
+        <strong>The proxy's own checks come first and are unchanged.</strong> A website that is
+        not on the list still gets <code>403</code>, a wrong key still gets <code>401</code>, a
+        public address is still refused. The rewrite happens after all of them.
+      </li>
+      <li>
+        <strong>Guests are not made more exposed to other websites.</strong> A page on another
+        site cannot send a request into a guest's session: the session's own worker only answers
+        pages of that session, and it refuses page loads that come from anywhere else (section 6).
+        What changes is that the app's own check is no longer a second layer behind that. A guest
+        could always send any request the app accepts, from their own tools.
+      </li>
+      <li>
+        <strong>The app cannot tell requests apart by where they came from.</strong> Its logs show
+        its own origin for every request, whoever made it. Telling guests apart is done with the
+        cookie it sets (one jar per guest), not with <code>Origin</code> or
+        <code>Referer</code>.
+      </li>
+      <li>
+        <strong>Apps that use Fetch Metadata to decide</strong> (<code>Sec-Fetch-Site</code>)
+        accept requests they would have refused. That is the point, and the same cost as above.
+      </li>
+      <li>
+        <strong>Not covered:</strong> a live connection (WebSocket) the proxy opens to the app
+        sends what the proxy's own client sends, not the rewritten headers, so an app that
+        requires an <code>Origin</code> on its WebSocket may still refuse it. A remote
+        <code>https</code> service shared directly, and the browser extension's route, still see
+        the PeerShare page's origin: the browser does not let a page change it.
+      </li>
+    </ul>
+    <h3>Turning it down</h3>
+    <ul>
+      <li>
+        <code>--key &lt;key&gt;</code>, with the origin list narrowed to the PeerShare page
+        (<code>--origin https://peershare.sandclaw.ai</code>): then only the PeerShare page can
+        call the proxy at all. <strong>Recommended</strong> if you run other web apps locally.
+      </li>
+      <li>
+        <code>--rewrite-only &lt;origin&gt;</code> (repeat it): rewrite only requests to the apps
+        you list, such as <code>http://shop.x.localhost:3000</code>; every other target keeps the
+        browser's headers.
+      </li>
+      <li>
+        <code>--keep-origin</code>: no rewrite at all, as before 0.3.0. Apps with a cross-site
+        check then refuse guests' writes.
+      </li>
+    </ul>
+  </div>
+
+  <h2 id="added-scripts">10. Scripts PeerShare can add to an app's pages</h2>
+  <p>
+    Two switches on a service put a small script into the app's HTML pages, on their way to
+    guests. Both are off until you turn them on, and you can turn them off while sharing:
+  </p>
+  <ul>
+    <li>
+      <strong>Fix links and live connections</strong> sends the app's calls, links and WebSockets
+      that name its other addresses to where guests can reach them.
+    </li>
+    <li>
+      <strong>Pretend its service worker is installed</strong> makes the app's attempt to register
+      a service worker succeed. The app's worker never runs.
+    </li>
+  </ul>
+  <p>What it means for security:</p>
+  <ul>
+    <li>
+      <strong>The scripts run with the page's own rights.</strong> They can read what the page
+      reads, and make the requests it makes. For your guests they are part of the app, so turn
+      them on only for apps you would let run in a guest's browser anyway.
+    </li>
+    <li>
+      <strong>They are PeerShare's files, not yours or the app's.</strong> They are served by the
+      session shell (<code>/_shell/url-patch.js</code>, <code>/_shell/sw-stub.js</code>) on the
+      guest's own origin, so an app whose policy allows scripts from itself
+      (<code>script-src 'self'</code>) runs them, and an app cannot swap them for others. What
+      differs per page is one attribute: the list of the app's addresses.
+    </li>
+    <li>
+      <strong>Each is limited to the guest's isolated origin.</strong> They cannot reach the
+      guest's PeerShare page, key or other services (section 6).
+    </li>
+    <li>
+      <strong>The service worker stand-in tells the app something untrue</strong>: that its worker
+      is installed. An app that relies on it for safety, for example to serve a cached copy of a
+      sensitive page, or to attach a credential to requests, does not get that. Nothing is cached
+      for the guest by it, and the app's push notifications do not arrive.
+    </li>
+    <li>
+      <strong>The URL patch sends a call to another of the app's addresses through the same
+      origin.</strong> The app's cross-origin rules (CORS) for those calls are not applied, since
+      the call is no longer cross-origin for the guest's browser. The Sharer's list of addresses
+      is the whole list the guest can reach: a guest cannot name another address.
+    </li>
+  </ul>
+
   <h2 id="limits">What PeerShare does not protect against</h2>
   <div class="callout warn">
     <p>
@@ -247,6 +388,10 @@ import { u } from "../lib/url.ts";
       <strong>A remote https service you share directly learns each guest's peer ID</strong>:
       PeerShare tells it which guest is asking (that is how a service on your computer gets a
       cookie jar per guest). It never sees their token.
+    </p>
+    <p>
+      <strong>Requests that reach your apps through the proxy look like the app's own.</strong>
+      See <a href="#own-page">section 9</a>: use a key, or limit what is rewritten.
     </p>
     <p>
       <strong>The relay can see that two peer IDs talk</strong>, when and how much, though not

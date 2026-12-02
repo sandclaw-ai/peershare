@@ -175,6 +175,22 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
       });
       return void req.on("end", () => json(res, { size }));
     }
+    if (path === "/api/headers") return json(res, { ...req.headers });
+    if (path === "/api/protected" && req.method === "POST") {
+      // What an app does that checks where a request came from: all of it, as it is on.
+      req.resume();
+      const origin = req.headers.origin;
+      const referer = req.headers.referer;
+      const site = req.headers["sec-fetch-site"];
+      const own = shopOrigin();
+      if (has("origin-check") && origin != null && origin !== own)
+        return send(res, 403, `Origin ${origin} is not ${own}`, "text/plain");
+      if (has("referer-check") && referer != null && !referer.startsWith(`${own}/`))
+        return send(res, 403, `Referer ${referer} is not ${own}`, "text/plain");
+      if (has("sec-fetch-check") && site != null && site !== "same-origin" && site !== "none")
+        return send(res, 403, `Sec-Fetch-Site is ${site}`, "text/plain");
+      return send(res, 200, "ok", "text/plain");
+    }
     if (path === "/api/csrf" && req.method === "POST") {
       // The check many apps make: the request must come from the app's own page.
       const origin = req.headers.origin;

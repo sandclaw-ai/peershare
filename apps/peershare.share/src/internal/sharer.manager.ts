@@ -27,7 +27,7 @@ import type {
   SharerState,
   SharerStore,
 } from "../public/types.js";
-import { withPatch } from "./patch-injection.js";
+import { PATCH_SCRIPT_PATH, STUB_SCRIPT_PATH, scriptTag, withScripts } from "./patch-injection.js";
 import { registersServiceWorker } from "./service-worker.js";
 
 export class SharerManager {
@@ -184,6 +184,7 @@ export class SharerManager {
         ...(draft.bookmarks?.length ? { bookmarks: draft.bookmarks } : {}),
         ...(draft.extraTargets?.length ? { extraTargets: draft.extraTargets } : {}),
         ...(draft.patch === true ? { patch: true } : {}),
+        ...(draft.stubServiceWorker === true ? { stubServiceWorker: true } : {}),
       },
     ];
     await this.save();
@@ -216,6 +217,9 @@ export class SharerManager {
               ? { extraTargets: draft.extraTargets ?? s.extraTargets }
               : {}),
             ...((draft.patch ?? s.patch) === true ? { patch: true } : {}),
+            ...((draft.stubServiceWorker ?? s.stubServiceWorker) === true
+              ? { stubServiceWorker: true }
+              : {}),
           }
         : s,
     );
@@ -343,7 +347,10 @@ export class SharerManager {
       const at = { ...service, target };
       const upstream = service.allowFraming === true ? this.framable(at) : this.upstreamOf(at);
       const response = await upstream(forward);
-      return service.patch === true ? withPatch(response, { self: index, hosts }) : response;
+      return withScripts(response, [
+        ...(service.stubServiceWorker === true ? [scriptTag(STUB_SCRIPT_PATH)] : []),
+        ...(service.patch === true ? [scriptTag(PATCH_SCRIPT_PATH, { self: index, hosts })] : []),
+      ]);
     };
   }
 

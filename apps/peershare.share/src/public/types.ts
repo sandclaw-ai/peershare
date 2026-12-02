@@ -27,6 +27,11 @@ export interface ServiceDraft {
    * (`fetch`, WebSocket, links) where they belong. Can be switched while sharing.
    */
   patch?: boolean;
+  /**
+   * Put a stand-in for `navigator.serviceWorker` into the app's pages: `register()` succeeds and
+   * `ready` resolves, but the app's worker never runs. For apps that fail without them.
+   */
+  stubServiceWorker?: boolean;
 }
 
 export interface SharedService {
@@ -44,6 +49,8 @@ export interface SharedService {
   extraTargets?: string[];
   /** See `ServiceDraft.patch`. */
   patch?: boolean;
+  /** See `ServiceDraft.stubServiceWorker`. */
+  stubServiceWorker?: boolean;
   /** The last Probe, or `checking` while one runs. */
   health?: Health | "checking" | "disabled";
   /**

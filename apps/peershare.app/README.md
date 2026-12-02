@@ -41,7 +41,7 @@ It prints the link that pairs the page with the Bridge: open it (or pass `--open
 Service (the demo app, or anything on your machine or LAN), invite, and open the Invite in
 another browser profile or another browser. Everything is on loopback, so Guests are on this
 machine. Options: `--port` (page; sessions and relay take the next two), `--bridge-port`,
-`--demo-port`, `--no-cookie-jars`, `--no-build` (reuse the last build).
+`--demo-port`, `--no-cookie-jars`, `--keep-origin`, `--no-build` (reuse the last build).
 
 `--public` is for real Guests on other machines. No local relay starts. The page uses httpeers'
 relay (read from `https://relay.httpeers.net/.well-known/httpeers-relay.json`, so it needs the
@@ -80,7 +80,9 @@ never installs anything system-wide. It runs on macOS and Linux.
 | `--port` | `9090` | listens on `127.0.0.1` only |
 | `--key` | none | when set, pages must send it; a wrong one is refused with 401 |
 | `--origin` | `https://peershare.sandclaw.ai`, `http://localhost:*`, `http://127.0.0.1:*` | the pages allowed to use it; repeat it or use commas; it replaces the list |
-| `--no-cookie-jars` | jars on | one cookie jar per Guest |
+| `--keep-origin` | off | pass the browser's `Origin`, `Referer` and `Sec-Fetch-Site` on as they are; by default they are rewritten to the app's own, so apps with a cross-site check accept Guests' writes. **Security: see the help's "Why it is safe", section 9** |
+| `--rewrite-only` | every target | rewrite only for these app origins; repeat it or use commas |
+| `--no-cookie-jars` | jars on | one cookie jar per Guest, kept by name, domain and path like a browser's |
 
 **Why the origin list, and why the key is optional.** A loopback port that answers
 cross-origin requests can be reached by every website the Sharer visits. The origin list is

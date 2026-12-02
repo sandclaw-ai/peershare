@@ -23,7 +23,7 @@ import { type LocalPeerShare, startLocalPeerShare } from "./local-server.js";
 import { person } from "./scenario.js";
 
 type Flags = Required<Needs>;
-const NONE: Flags = { extraHost: false, patch: false, allowFraming: false };
+const NONE: Flags = { extraHost: false, patch: false, allowFraming: false, stubWorker: false };
 
 let peershare: LocalPeerShare;
 let app: DifficultApp;
@@ -52,12 +52,13 @@ afterAll(async () => {
 const met = (needs: Needs, flags: Flags) =>
   (!needs.extraHost || flags.extraHost) &&
   (!needs.patch || flags.patch) &&
-  (!needs.allowFraming || flags.allowFraming);
+  (!needs.allowFraming || flags.allowFraming) &&
+  (!needs.stubWorker || flags.stubWorker);
 
 /** What the table says a feature does under these flags. */
 function expectation(name: FeatureName, flags: Flags): "pass" | "fail" {
-  const info: { needs: Needs; gap?: boolean } = FEATURES[name];
-  if (info.gap) return "fail";
+  const info: { needs: Needs; gap?: boolean; unsupported?: boolean } = FEATURES[name];
+  if (info.gap || info.unsupported) return "fail";
   return met(info.needs, flags) ? "pass" : "fail";
 }
 
@@ -99,6 +100,7 @@ describe("the Difficult App, shared", () => {
       for (const [name, on] of [
         [/Fix links and live connections/, next.patch],
         [/Show it even if it forbids embedding/, next.allowFraming],
+        [/Pretend its service worker is installed/, next.stubWorker],
       ] as const) {
         const toggle = dialog.getByRole("switch", { name });
         if (((await toggle.getAttribute("aria-checked")) === "true") !== on) await toggle.click();
@@ -215,8 +217,9 @@ describe("the Difficult App, shared", () => {
         );
     }
 
-    // 1. What needs no flag.
+    // 1. What needs no flag, the proxy's rewrite of Origin, Referer and Sec-Fetch-Site among it.
     await check("plain", ["ws-own", "sse", "gzip", "range", "upload"], NONE);
+    await check("looks like own page", ["origin-check", "referer-check", "sec-fetch-check"], NONE);
     // 2. A page that refuses to be framed, and the flag that lifts it.
     await check("refuses framing", ["frame-deny"], NONE, 8_000);
     await absoluteLink(NONE);
@@ -226,13 +229,16 @@ describe("the Difficult App, shared", () => {
     await check("login", ["login"], { ...NONE, extraHost: true });
     await check("calls to login host", ["fetch-other", "ws-other"], { ...NONE, extraHost: true });
     // 4. Everything, with the patch.
-    const all: Flags = { extraHost: true, patch: true, allowFraming: true };
+    const all: Flags = { extraHost: true, patch: true, allowFraming: true, stubWorker: false };
     await check("calls to login host", ["fetch-other", "ws-other"], all);
     await check("strict CSP", ["csp-self", "fetch-other", "ws-other", "ws-own"], all);
     await absoluteLink(all);
-    // 5. What no flag fixes yet.
-    await check("gap", ["origin-check"], all);
-    await check("gap", ["service-worker"], all);
+    // 5. The app's own service worker, and the stand-in for it.
+    await check("service worker", ["sw-register", "sw-needs-worker"], all);
+    await check("service worker", ["sw-register", "sw-needs-worker"], {
+      ...all,
+      stubWorker: true,
+    });
 
     console.log(`\n${table.join("\n")}\n`);
     expect(

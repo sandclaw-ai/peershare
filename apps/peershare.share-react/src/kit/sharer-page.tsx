@@ -214,6 +214,7 @@ export function SharerPage(props: SharerPageProps) {
                 bookmarks: editing.bookmarks ?? [],
                 extraTargets: editing.extraTargets ?? [],
                 patch: editing.patch === true,
+                stubServiceWorker: editing.stubServiceWorker === true,
                 anyUrl: editing.kind === "anywhere",
               }
             : undefined

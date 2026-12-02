@@ -1,6 +1,7 @@
 ---
 import extension from "../../../../chrome-extension/package.json";
 import Docs from "../layouts/Docs.astro";
+import { u } from "../lib/url.ts";
 ---
 
 <Docs
@@ -43,6 +44,21 @@ import Docs from "../layouts/Docs.astro";
         <td><code>--origin</code></td>
         <td>PeerShare, and pages on this computer</td>
         <td>Which pages may use it; replaces the list</td>
+      </tr>
+      <tr>
+        <td><code>--keep-origin</code></td>
+        <td>off: headers are rewritten</td>
+        <td>
+          Passes the browser's <code>Origin</code>, <code>Referer</code> and
+          <code>Sec-Fetch-Site</code> on as they are. By default they are made to look like the
+          app's own page's, so apps with a cross-site check accept guests' writes.
+          <a href={u("/security#own-page")}>What that costs</a>
+        </td>
+      </tr>
+      <tr>
+        <td><code>--rewrite-only</code></td>
+        <td>every target</td>
+        <td>Rewrite those headers only for these app origins (repeat it, or use commas)</td>
       </tr>
       <tr>
         <td><code>--no-cookie-jars</code></td>

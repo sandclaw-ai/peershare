@@ -1,6 +1,24 @@
 PeerShare Proxy — changes
 =========================
 
+0.3.0 — 2026-12-02
+
+  Changed
+  - The Origin, Referer and Sec-Fetch-Site of a request are rewritten to
+    the app's own before it reaches the app: Origin to the app's origin on
+    requests with a body (removed from GET and HEAD), Referer to its origin
+    and "/", Sec-Fetch-Site to same-origin. Apps with a cross-site check
+    (the CSRF check of most frameworks) refused every Guest's POST, because
+    they saw the PeerShare page as the origin.
+    SECURITY: after this, a caller the proxy lets in is no longer stopped by
+    the app's own cross-site check, for any app the proxy can reach, shared
+    or not. Use --key and narrow --origin, or --rewrite-only. The full list
+    is in the help, "Why it is safe", section 9.
+
+  Added
+  - --keep-origin: no rewrite, as before.
+  - --rewrite-only <origin>: rewrite only for these apps.
+
 0.2.0 — 2026-12-02
 
   Changed

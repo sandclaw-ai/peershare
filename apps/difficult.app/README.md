@@ -27,8 +27,11 @@ Two hosts, both on `127.0.0.1` (`*.localhost` names resolve to the loopback):
 | `ws-other` | a WebSocket to the login host | other address + *Fix links and live connections* |
 | `csp-self` | a strict CSP: everything from `'self'` | – (use with `fetch-other`: the fix makes the call same-origin) |
 | `abs-nav` | links and `location` changes to the app's own absolute address | *Fix links and live connections* |
-| `origin-check` | refuses a POST whose `Origin` is not its own | **gap**: no flag fixes it yet |
-| `service-worker` | registers a ServiceWorker of its own | **gap**: no flag fixes it yet |
+| `origin-check` | refuses a POST whose `Origin` is not its own (the CSRF check) | – (the proxy rewrites `Origin`) |
+| `referer-check` | refuses a request whose `Referer` is not its own page | – (the proxy rewrites it) |
+| `sec-fetch-check` | refuses a request that is not `Sec-Fetch-Site: same-origin` | – (the proxy rewrites it) |
+| `sw-register` | registers a ServiceWorker of its own, and fails if it cannot | *Pretend its service worker is installed* |
+| `sw-needs-worker` | needs its worker to do something (answer a message) | **unsupported**: its worker never runs |
 
 `src/features.ts` is the one place this table is written; the test below reads it.
 
@@ -50,7 +53,7 @@ and walks a matrix of feature and flag combinations. It holds PeerShare to the t
 
 - without a flag a feature needs, it **must fail** (else the flag is not needed, and the table is wrong);
 - with every flag it needs, it **must pass**;
-- a `gap` must fail, and the test says so when one starts to pass: move it out of `gap`.
+- a `gap` or `unsupported` feature must fail; a `gap` that starts to pass is reported, so it can be moved out of `gap`.
 
 The browser cannot resolve `shop.difficult.localhost` or `auth.difficult.localhost` (as on a real
 Guest's computer), so a call that PeerShare does not carry has nowhere to go and fails.
@@ -66,5 +69,5 @@ cd apps/peershare.app && pnpm exec vitest run e2e-browser/difficult.test.ts
    `public/client.js` (it throws when the feature does not work).
 3. Add it to a configuration in the test.
 
-If PeerShare cannot make it work with any flag, mark it `gap: true`: the test keeps it honest
-until someone closes it.
+If PeerShare cannot make it work with any flag yet, mark it `gap: true`: the test keeps it honest
+until someone closes it. If no flag ever could, mark it `unsupported: true`.

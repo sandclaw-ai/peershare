@@ -37,6 +37,7 @@ import { webSockets } from "@libp2p/websockets";
 import { createBridge, listenLoopback } from "@statewalker/httpeers-share/bridge";
 import { createLibp2p } from "libp2p";
 import { WebSocketServer } from "ws";
+import { ownPageFetch } from "../proxy/own-page.ts";
 import { withDecodedBodies, withJars } from "../proxy/proxy.ts";
 
 const { values } = parseArgs({
@@ -47,6 +48,7 @@ const { values } = parseArgs({
     open: { type: "boolean", default: false },
     demo: { type: "boolean", default: false },
     "no-cookie-jars": { type: "boolean", default: false },
+    "keep-origin": { type: "boolean", default: false },
     public: { type: "boolean", default: false },
   },
 });
@@ -209,7 +211,14 @@ const sessions = await listenLocal(async (req, res) => {
 const token = randomBytes(32).toString("base64url");
 const bridge = await listenLoopback(
   withDecodedBodies(
-    withJars(!values["no-cookie-jars"], createBridge({ token, allowedOrigins: [pageOrigin] })),
+    withJars(
+      !values["no-cookie-jars"],
+      createBridge({
+        token,
+        allowedOrigins: [pageOrigin],
+        ...(values["keep-origin"] ? {} : { fetchImpl: ownPageFetch() }),
+      }),
+    ),
   ),
   Number(values["bridge-port"]),
 );

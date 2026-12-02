@@ -102,6 +102,7 @@ function toView(s: PeerShareSnapshot["sharer"]["services"][number]): Service {
     ...(s.bookmarks != null ? { bookmarks: s.bookmarks } : {}),
     ...(s.extraTargets != null ? { extraTargets: s.extraTargets } : {}),
     ...(s.patch === true ? { patch: true } : {}),
+    ...(s.stubServiceWorker === true ? { stubServiceWorker: true } : {}),
   };
 }
 

@@ -77,16 +77,27 @@ describe("Difficult App", () => {
     );
   });
 
-  it("refuses a foreign Origin only while `origin-check` is on", async () => {
-    const post = () =>
-      get("/api/csrf", {
-        method: "POST",
-        body: "x",
-        headers: { origin: "https://peershare.example" },
-      });
-    expect((await post()).status).toBe(200);
-    app.setFeatures(["origin-check"]);
-    expect((await post()).status).toBe(403);
+  it("refuses a request that does not look like its own page's, only for the features that are on", async () => {
+    const post = (headers: Record<string, string>) =>
+      get("/api/protected", { method: "POST", body: "x", headers });
+    const foreign = {
+      origin: "https://peershare.example",
+      referer: "https://peershare.example/",
+      "sec-fetch-site": "cross-site",
+    };
+    expect((await post(foreign)).status).toBe(200);
+    for (const feature of ["origin-check", "referer-check", "sec-fetch-check"] as const) {
+      app.setFeatures([feature]);
+      expect((await post(foreign)).status, feature).toBe(403);
+      const own = {
+        origin: app.shopOrigin,
+        referer: `${app.shopOrigin}/`,
+        "sec-fetch-site": "same-origin",
+      };
+      expect((await post(own)).status, feature).toBe(200);
+      // A request with none of the headers is not a cross-site one.
+      expect((await post({})).status, feature).toBe(200);
+    }
     app.setFeatures([]);
   });
 });
