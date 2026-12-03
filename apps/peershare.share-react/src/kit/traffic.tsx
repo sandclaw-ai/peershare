@@ -58,7 +58,7 @@ export function TrafficPanel({ load, label, className, everyMs = 1500 }: Traffic
         {open ? <ChevronDown /> : <ChevronRight />}
       </Button>
       {open && (
-        <div className="grid gap-2 rounded-md border p-2" aria-label="Requests per host">
+        <section className="grid gap-2 rounded-md border p-2" aria-label="Requests per host">
           {snapshot == null || snapshot.hosts.length === 0 ? (
             <p className="text-muted-foreground">No requests yet.</p>
           ) : (
@@ -93,7 +93,7 @@ export function TrafficPanel({ load, label, className, everyMs = 1500 }: Traffic
               onFocus={(e) => e.currentTarget.select()}
             />
           )}
-        </div>
+        </section>
       )}
     </div>
   );
