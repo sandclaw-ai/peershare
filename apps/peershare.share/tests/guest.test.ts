@@ -7,12 +7,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import {
   AddService,
+  AllowHostRequest,
   CloseSession,
+  DenyHostRequest,
+  EditService,
   GetGuest,
   Invite,
   Join,
   ListGuests,
   ListSharedServices,
+  RequestHost,
   Resume,
   RevokeGuest,
   SetName,
@@ -25,6 +29,7 @@ import {
   guestFetchSlot,
   guestSocketSlot,
   type PeerShareModel,
+  type PeerShareSnapshot,
   peershareModelSlot,
 } from "../src/public/extension-points.js";
 import type { MeshInit } from "../src/public/mesh.js";
@@ -107,6 +112,84 @@ function guestFetchOf(g: ReturnType<typeof onMesh>): GuestFetch {
   return fetcher;
 }
 
+/** What a runtime's views would see. */
+function snapshotOf(g: ReturnType<typeof onMesh>): PeerShareSnapshot {
+  let model: PeerShareModel | undefined;
+  g.rt.slots.observe(peershareModelSlot, (v) => {
+    model = v[0];
+  })();
+  if (model == null) throw new Error("no model");
+  return model.getSnapshot();
+}
+
+describe("A Guest asks the Sharer to also share one more address", () => {
+  it("waits for the Sharer, who allows it for the Service: it is listed for every Guest, as if Dirk had added it", async () => {
+    const claudia = guest();
+    await claudia.call(Join, { link: (await dirk.call(Invite, undefined)).url });
+    const target = "http://127.0.0.1:1";
+
+    const asked = await claudia.call(RequestHost, { serviceId: "fooservice", target });
+    expect(asked).toMatchObject({ ok: true, status: "pending" });
+    // Dirk's page shows the request, with the Guest, the Service and the address: nothing more.
+    const [request] = snapshotOf(dirk).requests;
+    expect(request).toMatchObject({ serviceId: "fooservice", target, serviceName: "fooService" });
+    expect(request?.peerIds).toHaveLength(1);
+    expect((await claudia.call(GetGuest, undefined)).hostRequests).toMatchObject([
+      { target, status: "pending" },
+    ]);
+
+    try {
+      expect(await dirk.call(AllowHostRequest, { id: request?.id ?? "", patch: true })).toEqual({
+        ok: true,
+      });
+      expect(snapshotOf(dirk).requests).toEqual([]);
+      const service = snapshotOf(dirk).sharer.services.find((s) => s.id === "fooservice");
+      expect(service).toMatchObject({ extraTargets: [target], patch: true });
+
+      // Claudia learns of the answer, and her catalog lists both origins.
+      await expect
+        .poll(async () => (await claudia.call(GetGuest, undefined)).hostRequests?.[0]?.status, {
+          timeout: 15_000,
+        })
+        .toBe("allowed");
+      const [entry] = await claudia.call(ListSharedServices, undefined);
+      expect(entry?.origins).toEqual([new URL(app.origin).origin, target]);
+    } finally {
+      // The other tests share Dirk's service as it was.
+      await dirk.call(EditService, {
+        id: "fooservice",
+        draft: {
+          name: "fooService",
+          kind: "bridged",
+          target: app.origin,
+          extraTargets: [],
+          patch: false,
+        },
+      });
+    }
+  }, 40_000);
+
+  it("is told when the Sharer declines, and a request for what the kind refuses never reaches Dirk", async () => {
+    const claudia = guest();
+    await claudia.call(Join, { link: (await dirk.call(Invite, undefined)).url });
+    await claudia.call(RequestHost, { serviceId: "fooservice", target: "http://127.0.0.1:2" });
+    const [request] = snapshotOf(dirk).requests;
+    expect(await dirk.call(DenyHostRequest, { id: request?.id ?? "" })).toEqual({ ok: true });
+    await expect
+      .poll(async () => (await claudia.call(GetGuest, undefined)).hostRequests?.[0]?.status, {
+        timeout: 15_000,
+      })
+      .toBe("denied");
+
+    // A public address is not one a Bridged service can have: refused, and Dirk is not asked.
+    const before = snapshotOf(dirk).requests.length;
+    expect(
+      await claudia.call(RequestHost, { serviceId: "fooservice", target: "http://example.com" }),
+    ).toMatchObject({ ok: false });
+    expect(snapshotOf(dirk).requests).toHaveLength(before);
+  }, 40_000);
+});
+
 describe("M3 — Invite and join", () => {
   it("Claudia joins with Dirk's link, sees his Services, and reaches his app through the mesh and the Bridge", async () => {
     const { url } = await dirk.call(Invite, undefined);
@@ -117,7 +200,14 @@ describe("M3 — Invite and join", () => {
       sharerName: "Dirk",
     });
     expect(await claudia.call(ListSharedServices, undefined)).toEqual([
-      { id: "fooservice", name: "fooService", isDefault: true, paused: false },
+      {
+        id: "fooservice",
+        name: "fooService",
+        isDefault: true,
+        paused: false,
+        // Each service names the origins the app knows its hosts by, the first its own.
+        origins: [new URL(app.origin).origin],
+      },
     ]);
     const res = await guestFetchOf(claudia)("fooservice", new Request("http://service/hello?x=1"));
     expect(await res.json()).toEqual({ app: "dirk", path: "/hello?x=1" });

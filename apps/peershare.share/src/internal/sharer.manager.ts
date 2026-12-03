@@ -3,6 +3,7 @@
  * mesh reads it through `mount()`; the store keeps it across reloads.
  */
 
+import { ANONYMOUS, lookupPeer } from "@statewalker/httpeers-core";
 import {
   BRIDGE_GUEST_HEADER,
   BRIDGE_MARKER,
@@ -20,6 +21,8 @@ import type { UpstreamKind } from "../public/extension-points.js";
 import { refusesFraming, withoutFramingRules } from "../public/framing.js";
 import { hostOrigins, splitHostPath } from "../public/hosts.js";
 import type {
+  HostCheck,
+  HostRequest,
   LocalNetworkPermission,
   Result,
   ServiceDraft,
@@ -27,6 +30,7 @@ import type {
   SharerState,
   SharerStore,
 } from "../public/types.js";
+import { HostRequests } from "./host-requests.js";
 import { PATCH_SCRIPT_PATH, STUB_SCRIPT_PATH, scriptTag, withScripts } from "./patch-injection.js";
 import { rewriteResponse } from "./rewrite-hosts.js";
 import { registersServiceWorker } from "./service-worker.js";
@@ -36,6 +40,8 @@ export class SharerManager {
   private readonly upstreams = new Map<string, Upstream>();
   /** Every operation waits for the stored state: nothing acts on an empty Sharer during a reload. */
   readonly ready: Promise<void>;
+  /** What Guests ask the Sharer to also share, and the answers. */
+  readonly requests: HostRequests;
 
   constructor(
     private readonly store: SharerStore,
@@ -47,6 +53,32 @@ export class SharerManager {
     ) => Promise<LocalNetworkPermission> = async () => "unsupported",
     private readonly log: DiagnosticsLog = noLog,
   ) {
+    this.requests = new HostRequests({
+      notify: () => this.notify(),
+      service: (id) => {
+        const s = this.state.services.find((x) => x.id === id && x.enabled);
+        const kind = s == null ? undefined : this.kinds().get(s.kind);
+        if (s == null || kind == null) return undefined;
+        return {
+          name: s.name,
+          targets: [s.target, ...(s.extraTargets ?? [])],
+          accepts: (target) => {
+            const accepted = kind.check(target);
+            return accepted.ok ? undefined : accepted.reason;
+          },
+        };
+      },
+      add: async (id, target, patch) => {
+        const s = this.state.services.find((x) => x.id === id);
+        if (s == null) return;
+        const extra = s.extraTargets ?? [];
+        await this.update(id, {
+          extraTargets: extra.includes(target) ? extra : [...extra, target],
+          ...(patch ? { patch: true } : {}),
+        });
+      },
+      check: (id, target) => this.checkTarget(id, target),
+    });
     this.ready = store.load().then((saved) => {
       if (saved != null) this.state = saved;
       notify();
@@ -162,6 +194,65 @@ export class SharerManager {
     await this.save();
   }
 
+  /** The requests no one has answered, for the Sharer's page. */
+  pendingRequests(): HostRequest[] {
+    return this.requests.pending();
+  }
+
+  /**
+   * The Sharer's own look at an address a Guest asked for: one GET of its `/`, through the way the
+   * Service is reached. Only ever by the Sharer's click.
+   */
+  private async checkTarget(serviceId: string, target: string): Promise<HostCheck> {
+    const service = this.state.services.find((s) => s.id === serviceId);
+    if (service == null) return { state: "done", answers: false, ms: 0 };
+    const upstream = this.upstreamOf({ ...service, target });
+    const started = Date.now();
+    try {
+      const response = await upstream(
+        new Request("http://probe.peershare/", {
+          headers: { [BRIDGE_GUEST_HEADER]: PROBE_GUEST },
+          signal: AbortSignal.timeout(5_000),
+        }),
+      );
+      const unreachable =
+        response.headers.get(BRIDGE_MARKER) === "bridge-unreachable" ||
+        response.headers.get(BRIDGE_MARKER) === "target-unreachable" ||
+        response.headers.get(BRIDGE_MARKER) === "target-forbidden" ||
+        response.headers.get("x-webrun-proxy") === "upstream-unreachable";
+      const text = unreachable ? "" : (await response.text()).slice(0, 65_536);
+      const title = /<title[^>]*>([^<]{1,120})/i.exec(text)?.[1]?.trim();
+      return {
+        state: "done",
+        answers: !unreachable,
+        ...(unreachable ? {} : { status: response.status }),
+        ...(title != null && title !== "" ? { title } : {}),
+        ms: Date.now() - started,
+      };
+    } catch {
+      return { state: "done", answers: false, ms: Date.now() - started };
+    }
+  }
+
+  /** `GET`/`POST /s/__requests`: a Guest's requests for more addresses (see `host-requests.ts`). */
+  private async answerRequests(request: Request): Promise<Response> {
+    const peer = lookupPeer(request);
+    if (peer == null || peer === ANONYMOUS) return new Response("members only", { status: 403 });
+    if (request.method === "GET") return Response.json(this.requests.of(peer));
+    if (request.method !== "POST") return new Response("", { status: 405 });
+    let body: { serviceId?: unknown; target?: unknown };
+    try {
+      const text = await request.text();
+      if (text.length > 2_048) return new Response("too long", { status: 413 });
+      body = JSON.parse(text);
+    } catch {
+      return new Response("not JSON", { status: 400 });
+    }
+    if (typeof body.serviceId !== "string" || typeof body.target !== "string")
+      return new Response("serviceId and target", { status: 400 });
+    return Response.json(this.requests.ask(peer, body.serviceId, body.target));
+  }
+
   snapshot(): SharerState {
     return structuredClone(this.state);
   }
@@ -242,6 +333,7 @@ export class SharerManager {
   }
 
   async remove(id: string): Promise<void> {
+    this.requests.dropService(id);
     const removed = this.state.services.find((s) => s.id === id);
     const rest = this.state.services.filter((s) => s.id !== id);
     // There is always a Default while there is anything at all.
@@ -270,6 +362,7 @@ export class SharerManager {
   mount() {
     const table = serviceTable(() => this.entries(), { sharerName: () => this.state.name });
     return async (request: Request): Promise<Response> => {
+      if (new URL(request.url).pathname === "/s/__requests") return this.answerRequests(request);
       const response = await table(request);
       const { pathname } = new URL(request.url);
       if (pathname !== "/s/" && pathname !== "/s") return response;
@@ -278,12 +371,13 @@ export class SharerManager {
       return Response.json(
         catalog.map((entry): SharedCatalogEntry => {
           const service = this.state.services.find((s) => s.id === entry.id);
-          const extra = service?.extraTargets?.length ? service.extraTargets : undefined;
           return {
             ...entry,
             ...(service?.bookmarks != null ? { bookmarks: service.bookmarks } : {}),
-            ...(service != null && extra != null
-              ? { origins: hostOrigins([service.target, ...extra]) }
+            // The origins the app knows its hosts by: a Guest's page follows redirects between
+            // them, and tells a host that is shared from one that is not.
+            ...(service != null
+              ? { origins: hostOrigins([service.target, ...(service.extraTargets ?? [])]) }
               : {}),
           };
         }),

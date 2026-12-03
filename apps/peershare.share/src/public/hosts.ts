@@ -43,3 +43,11 @@ export function sessionBaseName(name: string, index: number): string {
 export function hostOrigins(targets: readonly string[]): string[] {
   return targets.map((t) => (URL.canParse(t) ? new URL(t).origin : ""));
 }
+
+/** The address as asked for: its origin. A path or a query is not part of "host and port". */
+export function requestedOrigin(text: string): string | undefined {
+  const trimmed = text.trim();
+  if (!/^https?:\/\//i.test(trimmed) || !URL.canParse(trimmed)) return undefined;
+  const url = new URL(trimmed);
+  return url.username === "" && url.password === "" ? url.origin : undefined;
+}

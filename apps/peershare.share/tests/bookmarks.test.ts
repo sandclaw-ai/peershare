@@ -159,7 +159,7 @@ describe("a service with several hosts", () => {
     expect(() => entry?.socket("/__peershare/h5/x", [])).toThrow();
   });
 
-  it("publishes the hosts' origins to Guests, and only when there are several", async () => {
+  it("publishes the hosts' origins to Guests: all of them, the first its own", async () => {
     const { sharer } = sharerWith();
     await sharer.ready;
     await sharer.add(draft);
@@ -171,7 +171,7 @@ describe("a service with several hosts", () => {
       "https://shop.example",
       "https://auth.example",
     ]);
-    expect(catalog.find((c) => c.id === "solo")).not.toHaveProperty("origins");
+    expect(catalog.find((c) => c.id === "solo")?.origins).toEqual(["https://solo.example"]);
   });
 
   it("puts the patch's tag into HTML pages while it is on, and not when it is off", async () => {

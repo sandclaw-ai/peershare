@@ -18,6 +18,9 @@
 import type { CommandDeclaration } from "@statewalker/shared-commands";
 import {
   AddService,
+  AllowHostRequest,
+  CheckHostRequest,
+  DenyHostRequest,
   EditService,
   GetDiagnostics,
   GetSharer,
@@ -58,6 +61,9 @@ const SHARER_COMMANDS: CommandDeclaration<never, unknown>[] = [
   ListGuests,
   RevokeGuest,
   GetDiagnostics,
+  AllowHostRequest,
+  DenyHostRequest,
+  CheckHostRequest,
 ] as never;
 
 export type TabRole = "leader" | "follower";
@@ -119,6 +125,7 @@ const EMPTY: PeerShareSnapshot = {
   sharing: { sharing: false },
   guests: [],
   guest: { stage: "no-link" },
+  requests: [],
 };
 
 /** PeerShare for the Sharer's page, with one hub across all its tabs. */

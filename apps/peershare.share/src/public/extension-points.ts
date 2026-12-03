@@ -35,6 +35,8 @@ export interface PeerShareSnapshot {
   /** The last Invite made, for the Invite dialog. */
   invite?: { url: string; expiresAt: number };
   guest: import("./commands.js").GuestState;
+  /** Addresses Guests ask the Sharer to also share, not yet answered. */
+  requests: import("./types.js").HostRequest[];
 }
 
 /** An external store (React's `useSyncExternalStore`): views read here, act through commands. */

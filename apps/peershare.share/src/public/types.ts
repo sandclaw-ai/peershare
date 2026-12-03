@@ -84,3 +84,32 @@ export interface SharerStore {
   load(): Promise<SharerState | undefined>;
   save(state: SharerState): Promise<void>;
 }
+
+/** What the Sharer's own check of an address found: it answers HTTP, with what, or it does not. */
+export type HostCheck =
+  | { state: "checking" }
+  | { state: "done"; answers: boolean; status?: number; title?: string; ms: number };
+
+/** A Guest's request that one more address of a Service be shared (see `host-requests.ts`). */
+export interface HostRequest {
+  id: string;
+  serviceId: string;
+  serviceName: string;
+  /** The address asked for, as an origin (`http://localhost:8080`). */
+  target: string;
+  at: number;
+  /** Who asked: one or more Guests (peer ids). */
+  peerIds: string[];
+  /** The Sharer's check of it, once asked for. */
+  check?: HostCheck;
+}
+
+export type HostRequestStatus = "pending" | "allowed" | "denied" | "muted";
+
+/** What a Guest sees of its own request. */
+export interface GuestHostRequest {
+  serviceId: string;
+  target: string;
+  status: HostRequestStatus;
+  at: number;
+}

@@ -24,6 +24,7 @@ import type { SharedCatalogEntry } from "../public/bookmarks.js";
 import type { GuestConnecting, GuestStage, GuestState } from "../public/commands.js";
 import { type DiagnosticsLog, describeError, noLog } from "../public/diagnostics.js";
 import type { GuestIdentity, MeshInit } from "../public/mesh.js";
+import type { Result } from "../public/types.js";
 import { PEERSHARE_RULES } from "./rules.js";
 
 /** startMember's steps, as the Guest's page names them. */
@@ -134,6 +135,32 @@ export class GuestManager {
     if (identity == null) return this.state();
     this.log.info("resume: with the saved identity", { sharer: identity.sharerPeerId });
     return this.enter(identity, undefined, true);
+  }
+
+  /**
+   * Asks the Sharer to also share one more address of a Service (a backend, a login host). The
+   * answer comes later, in `hostRequests`: it is the Sharer's to give.
+   */
+  async requestHost(serviceId: string, target: string): Promise<Result<{ status: string }>> {
+    const res = await this.fetch("/s/__requests", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ serviceId, target }),
+    });
+    if (!res.ok) return { ok: false, reason: `refused: ${res.status}` };
+    const outcome = (await res.json()) as { status: string; reason?: string };
+    if (outcome.status === "refused") return { ok: false, reason: outcome.reason ?? "refused" };
+    await this.refreshRequests();
+    return { ok: true, status: outcome.status };
+  }
+
+  /** What this Guest asked for, and the Sharer's answers so far. */
+  private async refreshRequests(): Promise<void> {
+    const res = await this.fetch("/s/__requests");
+    if (!res.ok) return;
+    const list = (await res.json()) as NonNullable<GuestState["hostRequests"]>;
+    if (JSON.stringify(list) === JSON.stringify(this.current.hostRequests ?? [])) return;
+    this.current = { ...this.current, hostRequests: list };
   }
 
   async catalog(): Promise<SharedCatalogEntry[]> {
@@ -314,6 +341,9 @@ export class GuestManager {
       try {
         const res = await this.fetch("/s/");
         if (!res.ok || generation !== this.generation) return;
+        // A request waiting for the Sharer's answer: look for it with the Services.
+        if (this.current.hostRequests?.some((r) => r.status === "pending"))
+          await this.refreshRequests().catch(() => {});
         const catalog = await res.text();
         if (catalog !== this.lastCatalog) {
           const first = this.lastCatalog === "";

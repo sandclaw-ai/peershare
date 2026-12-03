@@ -27,6 +27,7 @@ function standInPeerShare(answer: GuestState["stage"] = "joined") {
     sharing: { sharing: false },
     guests: [],
     guest: { stage: "no-link" },
+    requests: [],
   };
   const listeners = new Set<() => void>();
   const setGuest = (guest: GuestState) => {

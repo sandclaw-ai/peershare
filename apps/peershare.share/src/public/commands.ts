@@ -2,7 +2,7 @@
 
 import { Command, passthrough } from "@statewalker/shared-commands";
 import type { SharedCatalogEntry } from "./bookmarks.js";
-import type { Result, ServiceDraft, SharerState } from "./types.js";
+import type { GuestHostRequest, Result, ServiceDraft, SharerState } from "./types.js";
 
 const required = <P, R>(key: string) =>
   Command.required(key).input(passthrough<P>()).output(passthrough<R>()).build();
@@ -19,6 +19,13 @@ export const ToggleService = required<{ id: string; enabled: boolean }, void>(
 export const SetDefault = required<{ id: string }, void>("peershare:set-default");
 export const ProbeService = required<{ id: string }, void>("peershare:probe");
 export const GetSharer = required<void, SharerState>("peershare:get-sharer");
+/** The Sharer allows a Guest's request for one more address: it becomes the Service's. */
+export const AllowHostRequest = required<{ id: string; patch?: boolean }, Result>(
+  "peershare:allow-host-request",
+);
+export const DenyHostRequest = required<{ id: string }, Result>("peershare:deny-host-request");
+/** The Sharer's own look at the address a Guest asked for (the only time it is contacted). */
+export const CheckHostRequest = required<{ id: string }, void>("peershare:check-host-request");
 
 // —— M2–M5: the mesh ——————————————————————————————————————————————
 
@@ -86,9 +93,16 @@ export interface GuestState {
   catalogVersion?: number;
   /** Why the last Join or Resume did not get in, in the words of whoever refused (the hub, the relay). */
   problem?: string;
+  /** What this Guest asked the Sharer to also share, and the answers. */
+  hostRequests?: GuestHostRequest[];
 }
 
 export const Join = required<{ link: string }, GuestState>("peershare:join");
+/** Asks the Sharer to also share one more address of a Service (a backend, a login host). */
+export const RequestHost = required<
+  { serviceId: string; target: string },
+  Result<{ status: string }>
+>("peershare:request-host");
 /** Back in with the saved identity: no Invite needed (rung 10). */
 export const Resume = required<void, GuestState>("peershare:resume");
 export const GetGuest = required<void, GuestState>("peershare:get-guest");

@@ -9,7 +9,10 @@ import { SharerManager } from "../internal/sharer.manager.js";
 import { SharingManager } from "../internal/sharing.manager.js";
 import {
   AddService,
+  AllowHostRequest,
+  CheckHostRequest,
   CloseSession,
+  DenyHostRequest,
   EditService,
   GetDiagnostics,
   GetGuest,
@@ -21,6 +24,7 @@ import {
   ListSharedServices,
   ProbeService,
   RemoveService,
+  RequestHost,
   Resume,
   RevokeGuest,
   SetDefault,
@@ -106,6 +110,7 @@ export function peershare(init: PeerShareInit): Feature {
         sharer: sharer.snapshot(),
         sharing: sharing?.state() ?? { sharing: false },
         guests: sharing?.guests() ?? [],
+        requests: sharer.pendingRequests(),
         ...(sharing?.lastInvite != null ? { invite: sharing.lastInvite } : {}),
         guest: guest?.state() ?? { stage: "no-link" },
       }));
@@ -163,6 +168,29 @@ export function peershare(init: PeerShareInit): Feature {
           GetSharer,
           on(() => sharer.snapshot()),
         ),
+        handle(
+          rt,
+          AllowHostRequest,
+          on(async ({ id, patch }) =>
+            (await sharer.requests.allow(id, patch === true))
+              ? { ok: true as const }
+              : { ok: false as const, reason: "unknown-request" },
+          ),
+        ),
+        handle(
+          rt,
+          DenyHostRequest,
+          on(({ id }) =>
+            sharer.requests.deny(id)
+              ? { ok: true as const }
+              : { ok: false as const, reason: "unknown-request" },
+          ),
+        ),
+        handle(
+          rt,
+          CheckHostRequest,
+          on(({ id }) => sharer.requests.check(id)),
+        ),
         handle(rt, GetDiagnostics, () => log.text()),
         ...(sharing == null ? [] : meshCommands(rt, sharer, sharing)),
         ...(guest == null ? [] : guestCommands(rt, guest)),
@@ -198,6 +226,7 @@ function guestCommands(rt: AppRuntime, guest: GuestManager): Array<() => void> {
     handle(rt, GetGuest, () => guest.state()),
     handle(rt, ListSharedServices, () => guest.catalog()),
     handle(rt, CloseSession, () => guest.closeSession()),
+    handle(rt, RequestHost, ({ serviceId, target }) => guest.requestHost(serviceId, target)),
     rt.slots.provide(guestFetchSlot, (serviceId, request) =>
       guest.fetchService(serviceId, request),
     ),
