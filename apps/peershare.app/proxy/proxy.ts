@@ -4,14 +4,15 @@
  */
 
 import { parseArgs } from "node:util";
-import { createBridge, type Listening, listenLoopback } from "@statewalker/httpeers-share/bridge";
-import { CookieJar } from "./cookie-jar.ts";
+import { createBridge, type Listening } from "@statewalker/httpeers-share/bridge";
+import { GuestJars } from "./cookie-jar.ts";
+import { listenWithSockets } from "./listen.ts";
 import { ownPageFetch } from "./own-page.ts";
 
 export const HUB = "https://peershare.sandclaw.ai";
 
 /** The proxy's own version; each release has an entry in `CHANGELOG.txt`, next to this file. */
-export const PROXY_VERSION = "0.3.0";
+export const PROXY_VERSION = "0.4.0";
 
 declare const __PEERSHARE_PROXY_COMMIT__: string | undefined;
 /** The git commit it was built from (scripts/build-proxy.mjs); "dev" when run from source. */
@@ -67,7 +68,9 @@ export function parseProxyArgs(argv: string[]): ProxyOptions {
 
 /** Starts the proxy; `hubLink` opens the hub already set up to use it. */
 export async function startProxy(o: ProxyOptions): Promise<Listening & { hubLink: string }> {
-  const listening = await listenLoopback(
+  // One set of jars for the HTTP side and the sockets' handshakes.
+  const jars = o.cookieJars ? new GuestJars() : undefined;
+  const listening = await listenWithSockets(
     withVersion(
       withDecodedBodies(
         withJars(
@@ -77,10 +80,11 @@ export async function startProxy(o: ProxyOptions): Promise<Listening & { hubLink
             allowedOrigins: o.origins,
             ...(o.keepOrigin ? {} : { fetchImpl: ownPageFetch({ only: o.rewriteOnly }) }),
           }),
+          jars,
         ),
       ),
     ),
-    o.port,
+    { port: o.port, jars, keepOrigin: o.keepOrigin, rewriteOnly: o.rewriteOnly },
   );
   const hubLink = `${HUB}/#${new URLSearchParams({ localUrl: listening.origin, t: o.key })}`;
   return { ...listening, hubLink };
@@ -128,12 +132,11 @@ const TARGET_HEADER = "x-peershare-target";
 const COOKIES_KEPT_HEADER = "x-peershare-cookies";
 
 /** The Bridge with a cookie jar per Guest, or as it is when `on` is false. */
-export function withJars(on: boolean, bridge: Bridge): Bridge {
-  return on ? withCookieJars(bridge) : bridge;
+export function withJars(on: boolean, bridge: Bridge, jars?: GuestJars): Bridge {
+  return on ? withCookieJars(bridge, jars) : bridge;
 }
 
-export function withCookieJars(bridge: Bridge): Bridge {
-  const jars = new Map<string, CookieJar>();
+export function withCookieJars(bridge: Bridge, jars: GuestJars = new GuestJars()): Bridge {
   const handler = async (request: Request): Promise<Response> => {
     const guest = request.headers.get(GUEST_HEADER);
     const target = request.headers.get(TARGET_HEADER);
@@ -149,8 +152,8 @@ export function withCookieJars(bridge: Bridge): Bridge {
       // Not a request the Bridge can serve: it says so itself.
     }
     if (guest == null || url == null) return bridge(request);
-    const jar = jars.get(guest) ?? jars.set(guest, new CookieJar()).get(guest);
-    if (jar == null) return bridge(request);
+    if (!GuestJars.valid(guest)) return bridge(request);
+    const jar = jars.jarFor(guest);
 
     const cookie = jar.header(url);
     let outgoing = request;

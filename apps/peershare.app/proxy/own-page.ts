@@ -27,6 +27,11 @@ export function asOwnPage(headers: Headers, url: URL, method: string): void {
   if (headers.has("sec-fetch-site")) headers.set("sec-fetch-site", "same-origin");
 }
 
+/** Whether the Origin of a request to `origin` is rewritten: for every target, or only for those listed. */
+export function rewritesOriginFor(origin: string, only: readonly string[] = []): boolean {
+  return only.length === 0 || only.includes(origin);
+}
+
 export interface OwnPageOptions {
   /** Only requests to these origins are rewritten. Empty or absent: all of them. */
   only?: readonly string[];
@@ -42,8 +47,7 @@ export function ownPageFetch(options: OwnPageOptions = {}): typeof fetch {
   return (input, init) => {
     if (input instanceof Request) {
       const url = new URL(input.url);
-      if (only.length === 0 || only.includes(url.origin))
-        asOwnPage(input.headers, url, input.method);
+      if (rewritesOriginFor(url.origin, only)) asOwnPage(input.headers, url, input.method);
     }
     return fetch(input, init);
   };

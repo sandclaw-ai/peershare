@@ -34,9 +34,11 @@ import { circuitRelayServer } from "@libp2p/circuit-relay-v2";
 import { generateKeyPair, privateKeyFromProtobuf, privateKeyToProtobuf } from "@libp2p/crypto/keys";
 import { identify } from "@libp2p/identify";
 import { webSockets } from "@libp2p/websockets";
-import { createBridge, listenLoopback } from "@statewalker/httpeers-share/bridge";
+import { createBridge } from "@statewalker/httpeers-share/bridge";
 import { createLibp2p } from "libp2p";
 import { WebSocketServer } from "ws";
+import { GuestJars } from "../proxy/cookie-jar.ts";
+import { listenWithSockets } from "../proxy/listen.ts";
 import { ownPageFetch } from "../proxy/own-page.ts";
 import { withDecodedBodies, withJars } from "../proxy/proxy.ts";
 
@@ -209,7 +211,9 @@ const sessions = await listenLocal(async (req, res) => {
 
 // --- the Bridge: a new Pairing token on every launch, never stored
 const token = randomBytes(32).toString("base64url");
-const bridge = await listenLoopback(
+// One set of jars for HTTP and for the sockets' handshakes, as in the proxy itself.
+const jars = values["no-cookie-jars"] ? undefined : new GuestJars();
+const bridge = await listenWithSockets(
   withDecodedBodies(
     withJars(
       !values["no-cookie-jars"],
@@ -218,9 +222,10 @@ const bridge = await listenLoopback(
         allowedOrigins: [pageOrigin],
         ...(values["keep-origin"] ? {} : { fetchImpl: ownPageFetch() }),
       }),
+      jars,
     ),
   ),
-  Number(values["bridge-port"]),
+  { port: Number(values["bridge-port"]), jars, keepOrigin: Boolean(values["keep-origin"]) },
 );
 
 // --- a demo app to share, with a WebSocket (the tunnel) and a cookie (the jars)

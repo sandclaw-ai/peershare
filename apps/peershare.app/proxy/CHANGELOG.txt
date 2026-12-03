@@ -1,6 +1,28 @@
 PeerShare Proxy — changes
 =========================
 
+0.4.0 — 2026-12-03
+
+  Changed
+  - A WebSocket's handshake with the app is made as a browser's page would
+    make it: the guest's cookies on it (from the same per-guest jar HTTP
+    uses; the app's Set-Cookie on the upgrade goes into it), and the app's
+    own Origin (the rules HTTP has: --keep-origin, --rewrite-only). Before,
+    the proxy opened the app's socket with neither, so an app that wants a
+    login cookie or an Origin check on its socket refused every guest.
+    The library's checks come first, as before: the page's origin, the key,
+    the target's address.
+    SECURITY: the same cost as the rewrite of HTTP headers (0.3.0), for a
+    socket's handshake: a caller the proxy lets in passes an app's Origin
+    check, which is the defence of an app against cross-site socket
+    hijacking. --keep-origin and --rewrite-only apply. Details in the help,
+    "Why it is safe", section 9.
+  - An app's own 401, 403 or 404 on the handshake is passed on, not
+    reported as a failure to reach it; a handshake the app does not answer in
+    10 seconds is given up.
+  - The sharer's page names the guest on the socket's address (&guest=): a
+    proxy of an earlier version ignores it, and sends no cookies, as before.
+
 0.3.0 — 2026-12-02
 
   Changed

@@ -1,6 +1,6 @@
 {
   "name": "@statewalker/peershare.app",
-  "version": "0.13.0",
+  "version": "0.15.0",
   "private": true,
   "type": "module",
   "description": "The standalone PeerShare page: /peer-share for the Sharer, /peer-share/invite for Guests.",
@@ -26,6 +26,7 @@
   "devDependencies": {
     "@chainsafe/libp2p-noise": "catalog:",
     "@chainsafe/libp2p-yamux": "catalog:",
+    "@hono/node-server": "catalog:",
     "@libp2p/circuit-relay-v2": "catalog:",
     "@libp2p/crypto": "catalog:",
     "@libp2p/identify": "catalog:",

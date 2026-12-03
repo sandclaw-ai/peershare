@@ -138,3 +138,27 @@ export class CookieJar {
     return matching.map((c) => `${c.name}=${c.value}`).join("; ");
   }
 }
+
+/**
+ * The jars of every Guest, by the id the Sharer's page names them with (their peer id): ONE set for
+ * the proxy, so the cookies an app sets over HTTP are the ones its socket's handshake gets, and
+ * the other way round. A Guest never reaches another's jar: the id comes from the Sharer's page,
+ * which got it from the mesh, never from the Guest.
+ */
+export class GuestJars {
+  private readonly jars = new Map<string, CookieJar>();
+
+  /** The id is checked: a peer id is letters and digits; anything else gets no jar. */
+  static valid(guest: string | null | undefined): guest is string {
+    return guest != null && /^[A-Za-z0-9_-]{1,128}$/.test(guest);
+  }
+
+  jarFor(guest: string): CookieJar {
+    let jar = this.jars.get(guest);
+    if (jar == null) {
+      jar = new CookieJar();
+      this.jars.set(guest, jar);
+    }
+    return jar;
+  }
+}
