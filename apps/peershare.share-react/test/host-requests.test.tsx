@@ -98,6 +98,25 @@ describe("MissingHosts (the receiver's side)", () => {
     expect(onAsk).toHaveBeenCalledWith("http://localhost:8080");
   });
 
+  it("does not offer a shared host under another scheme or an explicit default port", () => {
+    render(
+      <MissingHosts
+        sharerName="Dirk"
+        detected={[
+          "https://shop.x.localhost:80",
+          "http://shop.x.localhost:80",
+          "http://shop.x.localhost:8080",
+        ]}
+        shared={["http://shop.x.localhost"]}
+        requests={[]}
+        onAsk={() => {}}
+      />,
+    );
+    // Only the other port is a different address.
+    expect(screen.getAllByRole("button", { name: /Ask Dirk to share it/ })).toHaveLength(1);
+    expect(screen.getByText("shop.x.localhost:8080")).toBeTruthy();
+  });
+
   it("tells the Guest where the request stands, and only that", () => {
     const { rerender } = render(
       <MissingHosts

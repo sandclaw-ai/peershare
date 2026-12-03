@@ -16,6 +16,18 @@ export interface MissingHostsProps {
   onAsk?: (target: string) => void;
 }
 
+/**
+ * An address as the app means it: host and port, the scheme's default port filled in. A page that
+ * builds an address from its own (https) session can name `https://shop.x.localhost:80` for the app's
+ * `http://shop.x.localhost`: the same host and port, so already shared, not something new to ask for.
+ */
+export function sameAddressKey(origin: string): string {
+  if (!URL.canParse(origin)) return origin;
+  const url = new URL(origin);
+  const port = url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80";
+  return `${url.hostname}:${port}`;
+}
+
 const hostOf = (target: string) => (URL.canParse(target) ? new URL(target).host : target);
 
 /**
@@ -34,8 +46,12 @@ export function MissingHosts({
   const [manual, setManual] = useState(false);
   const [text, setText] = useState("");
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const asked = new Set(requests.map((r) => r.target));
-  const suggestions = detected.filter((d) => !asked.has(d) && !shared.includes(d));
+  const asked = new Set(requests.map((r) => sameAddressKey(r.target)));
+  const known = new Set(shared.map(sameAddressKey));
+  const suggestions = detected.filter((d) => {
+    const key = sameAddressKey(d);
+    return !asked.has(key) && !known.has(key);
+  });
   const answers = requests.filter((r) => !dismissed.includes(r.target) || r.status === "pending");
   const typed = requestedOrigin(text);
   if (onAsk == null) return null;
