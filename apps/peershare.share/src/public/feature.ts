@@ -18,6 +18,7 @@ import {
   GetGuest,
   GetSharer,
   GetSharing,
+  GetTraffic,
   Invite,
   Join,
   ListGuests,
@@ -192,6 +193,9 @@ export function peershare(init: PeerShareInit): Feature {
           on(({ id }) => sharer.requests.check(id)),
         ),
         handle(rt, GetDiagnostics, () => log.text()),
+        handle(rt, GetTraffic, () =>
+          sharer.traffic.snapshot("What the Sharer's side handled, per host"),
+        ),
         ...(sharing == null ? [] : meshCommands(rt, sharer, sharing)),
         ...(guest == null ? [] : guestCommands(rt, guest)),
       );

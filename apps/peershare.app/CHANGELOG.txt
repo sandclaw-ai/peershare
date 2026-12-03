@@ -6,6 +6,24 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.16.0 — 2026-12-03 — Requests per host, on both sides
+
+  Added
+  - "Requests per host" on the sharer's page and above the shared page on the
+    receiver's: for each host the page talked to, how many requests, how
+    many failed and with which status (or "no answer", with the reason),
+    and the latest failures. Both people open it on a call and read the same
+    facts from their own end; "Copy this list" puts it into a message.
+    The receiver's list is what its session asked the sharer for; the
+    sharer's is what reached the apps. A refusal by the session itself
+    (e.g. a navigation it did not allow) is named. Only the path is kept,
+    never the query, headers, bodies, cookies or guest names.
+
+  Fixed
+  - The receiver no longer offers to ask for an address that is already
+    shared when the page names it with another scheme or an explicit
+    default port (https://shop.x.localhost:80 for http://shop.x.localhost).
+
 0.15.0 — 2026-12-03 — Live connections of workers; sockets with cookies
 
   Added

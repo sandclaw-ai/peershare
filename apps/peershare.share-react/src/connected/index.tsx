@@ -3,6 +3,7 @@
  * only through its commands. Nothing here knows about the mesh.
  */
 
+import type { TrafficSnapshot } from "@statewalker/peershare.share";
 import {
   AddService,
   AllowHostRequest,
@@ -12,6 +13,7 @@ import {
   DenyHostRequest,
   EditService,
   GetDiagnostics,
+  GetTraffic,
   Invite,
   Join,
   ListSharedServices,
@@ -191,6 +193,7 @@ export function SharerScreen({ proxy, invitations, version }: SharerScreenProps 
         setInviteOpen(true);
       }}
       diagnostics={() => call(GetDiagnostics, undefined)}
+      traffic={() => call(GetTraffic, undefined)}
       {...(version != null ? { version } : {})}
       onAdd={(draft, kind) => void call(AddService, { ...draft, kind })}
       onEdit={(id, draft, kind) => void call(EditService, { id, draft: { ...draft, kind } })}
@@ -215,10 +218,12 @@ export interface GuestScreenProps {
   frameFor?: (service: ViewerTab, path?: string) => { src?: string; srcDoc?: string };
   /** Per service: the addresses its page tried to reach and could not (the page that hosts the frames sees them). */
   detected?: Record<string, string[]>;
+  /** What this page's sessions asked for, per host. */
+  traffic?: () => TrafficSnapshot;
 }
 
 /** A Guest's page (scenarios G1–G4): the invite and its outcomes, then the Viewer. */
-export function GuestScreen({ link, sharerName, frameFor, detected }: GuestScreenProps) {
+export function GuestScreen({ link, sharerName, frameFor, detected, traffic }: GuestScreenProps) {
   const { guest } = usePeerShare();
   const call = useCall();
   const [joining, setJoining] = useState(false);
@@ -322,6 +327,7 @@ export function GuestScreen({ link, sharerName, frameFor, detected }: GuestScree
       shareHref={shareHref}
       onSelect={setSelected}
       detected={detected}
+      traffic={traffic}
       hostRequests={guest.hostRequests ?? []}
       onAskHost={(serviceId, target) => void call(RequestHost, { serviceId, target })}
       onOpenAddress={(id, path) =>

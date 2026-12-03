@@ -163,6 +163,18 @@ describe("a service with two hosts", () => {
     await shown.getByText("account page of auth").waitFor({ timeout: 30_000 });
     expect(new URL((await viewerFrame(claudia.tab, sessionUrl)).url()).hostname).toContain("-h1");
 
+    // Both sides can list the requests per host, from their own end, to read aloud on a call.
+    for (const [tab, side] of [
+      [claudia.tab, "receiver"],
+      [dirk.tab, "sharer"],
+    ] as const) {
+      await tab.getByRole("button", { name: /Requests per host/ }).click();
+      const list = tab.getByLabel("Requests per host", { exact: true });
+      await list.getByText(`shop.demo.localhost:${shopPort}`).waitFor({ timeout: 15_000 });
+      await list.getByText(`auth.demo.localhost:${authPort}`).waitFor({ timeout: 15_000 });
+      expect(await list.innerText(), side).toMatch(/\d+ requests/);
+    }
+
     expect([...dirk.errors, ...claudia.errors]).toEqual([]);
     await dirk.tab.context().close();
     await claudia.tab.context().close();

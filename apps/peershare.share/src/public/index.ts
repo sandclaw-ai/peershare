@@ -10,4 +10,5 @@ export * from "./local-network.js";
 export * from "./mesh.js";
 export * from "./suite.js";
 export * from "./tabs.js";
+export * from "./traffic.js";
 export * from "./types.js";

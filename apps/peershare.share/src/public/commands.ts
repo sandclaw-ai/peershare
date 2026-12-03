@@ -2,6 +2,7 @@
 
 import { Command, passthrough } from "@statewalker/shared-commands";
 import type { SharedCatalogEntry } from "./bookmarks.js";
+import type { TrafficSnapshot } from "./traffic.js";
 import type { GuestHostRequest, Result, ServiceDraft, SharerState } from "./types.js";
 
 const required = <P, R>(key: string) =>
@@ -111,6 +112,9 @@ export const ListSharedServices = required<void, SharedCatalogEntry[]>(
 );
 /** Leave, and forget the Guest's identity: coming back needs a new Invite. */
 export const CloseSession = required<void, GuestState>("peershare:close-session");
+
+/** What the Sharer's side handled, per host: for the list both sides read on a call. */
+export const GetTraffic = required<void, TrafficSnapshot>("peershare:get-traffic");
 
 /** The page's diagnostics log as text (`DiagnosticsLog.text()`), for "Copy diagnostics". */
 export const GetDiagnostics = required<void, string>("peershare:get-diagnostics");

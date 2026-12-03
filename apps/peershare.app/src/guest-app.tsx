@@ -7,6 +7,7 @@
 import { decodeInvite } from "@statewalker/httpeers-share";
 import {
   createRuntime,
+  createTraffic,
   type GuestFetch,
   type GuestSocket,
   guestFetchSlot,
@@ -15,6 +16,7 @@ import {
   hostSessionName,
   Join,
   ListSharedServices,
+  pathOnly,
   peershare,
   Resume,
 } from "@statewalker/peershare.share";
@@ -28,6 +30,15 @@ import { loadInvitations, rememberInvitation } from "./invitations.js";
 import { withPageConfig } from "./page-rewrite.js";
 import { listenForMissingHosts, listenForSockets, type SessionFrame } from "./socket-channel.js";
 import { APP_SERVICE_KEY, openSession, randomSessionName } from "./vendor/session-shell/client.js";
+
+/** What this page's sessions asked of the Sharer, per host: read from "Requests per host". */
+const traffic = createTraffic();
+
+/** The host a request is for, as the app knows it; the session's own host when the app's is not listed. */
+function hostLabel(appOrigin: string | undefined, requestUrl: string): string {
+  const origin = appOrigin != null && URL.canParse(appOrigin) ? appOrigin : requestUrl;
+  return new URL(origin).host;
+}
 
 export function GuestApp({ config }: { config: PeerShareConfig }) {
   const [link] = useState(() => location.href);
@@ -192,28 +203,46 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                   if ((request.headers.get("accept") ?? "").includes("text/html"))
                     await refreshSettings();
                   const flags = latest.current[service.id];
-                  return withPageConfig(
-                    followHosts(
-                      await guestFetch()(
-                        service.id,
-                        await toHost(
-                          await withAppOrigins(request, originPairs(roots, origins)),
-                          index,
-                        ),
+                  const started = Date.now();
+                  const seen = {
+                    service: service.id,
+                    host: hostLabel(origins[index], request.url),
+                    method: request.method,
+                    path: pathOnly(new URL(request.url).pathname),
+                  };
+                  let answer: Response;
+                  try {
+                    answer = await guestFetch()(
+                      service.id,
+                      await toHost(
+                        await withAppOrigins(request, originPairs(roots, origins)),
+                        index,
                       ),
-                      request.url,
-                      index,
-                      origins,
-                      roots,
-                    ),
-                    {
-                      self: index,
-                      hosts: origins,
-                      patch: flags?.patch === true,
-                      stub: flags?.stubServiceWorker === true,
-                      framing: flags?.allowFraming === true,
-                    },
-                  );
+                    );
+                  } catch (error) {
+                    traffic.record({
+                      ...seen,
+                      status: 0,
+                      ms: Date.now() - started,
+                      note: error instanceof Error ? error.message : String(error),
+                    });
+                    throw error;
+                  }
+                  traffic.record({
+                    ...seen,
+                    status: answer.status,
+                    ms: Date.now() - started,
+                    ...(answer.headers.get("x-peershare-refusal") != null
+                      ? { note: answer.headers.get("x-peershare-refusal") as string }
+                      : {}),
+                  });
+                  return withPageConfig(followHosts(answer, request.url, index, origins, roots), {
+                    self: index,
+                    hosts: origins,
+                    patch: flags?.patch === true,
+                    stub: flags?.stubServiceWorker === true,
+                    framing: flags?.allowFraming === true,
+                  });
                 },
               },
             ],
@@ -242,7 +271,15 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
   return (
     <PeerShareProvider rt={rt}>
       <RememberInvitation link={link} />
-      <GuestScreen link={link} sharerName={sharerName} frameFor={frameFor} detected={detected} />
+      <GuestScreen
+        link={link}
+        sharerName={sharerName}
+        frameFor={frameFor}
+        detected={detected}
+        traffic={() =>
+          traffic.snapshot("What this browser's session asked the Sharer for, per host")
+        }
+      />
     </PeerShareProvider>
   );
 }

@@ -21,6 +21,7 @@ import { type DiagnosticsLog, noLog } from "../public/diagnostics.js";
 import type { UpstreamKind } from "../public/extension-points.js";
 import { refusesFraming } from "../public/framing.js";
 import { hostOrigins, splitHostPath } from "../public/hosts.js";
+import { createTraffic, pathOnly } from "../public/traffic.js";
 import {
   type HostCheck,
   type HostRequest,
@@ -40,6 +41,8 @@ export class SharerManager {
   private readonly upstreams = new Map<string, Upstream>();
   /** Every operation waits for the stored state: nothing acts on an empty Sharer during a reload. */
   readonly ready: Promise<void>;
+  /** What reached the apps, per host: read on a call to find where a page breaks. */
+  readonly traffic = createTraffic();
   /** What Guests ask the Sharer to also share, and the answers. */
   readonly requests: HostRequests;
 
@@ -414,7 +417,20 @@ export class SharerManager {
           const { index, path: rest } = splitHostPath(path);
           const target = targets[index];
           if (target == null) throw new Error(`${s.name} has no host ${index}`);
-          return kind.socket(target, rest, protocols, guest);
+          const host = URL.canParse(target) ? new URL(target).host : target;
+          const traffic = { service: s.name, host, method: "WS", path: pathOnly(rest), ms: 0 };
+          try {
+            const opened = kind.socket(target, rest, protocols, guest);
+            this.traffic.record({ ...traffic, status: 101, note: "websocket" });
+            return opened;
+          } catch (error) {
+            this.traffic.record({
+              ...traffic,
+              status: 0,
+              note: error instanceof Error ? error.message : String(error),
+            });
+            throw error;
+          }
         },
       };
     });
@@ -454,7 +470,40 @@ export class SharerManager {
       // Passed through as it comes: what the Guest's page needs done to it (the URL patch, the
       // addresses of what it loads, the frame rules) is the Guest's side's work, with the settings
       // in the catalog (`page-rewrite.ts`). This side decides who may reach what, and nothing more.
-      return this.upstreamOf({ ...service, target })(forward);
+      const started = Date.now();
+      const entry = {
+        service: service.name,
+        host: URL.canParse(target) ? new URL(target).host : target,
+        method: request.method,
+        path: pathOnly(path),
+      };
+      try {
+        const response = await this.upstreamOf({ ...service, target })(forward);
+        // What the proxy's cookie jar did for this request, by cookie name: for this list only.
+        const note = response.headers.get("x-peershare-cookie-note");
+        this.traffic.record({
+          ...entry,
+          status: response.status,
+          ms: Date.now() - started,
+          ...(note != null ? { note: `cookies: ${note}` } : {}),
+        });
+        if (note == null) return response;
+        const headers = new Headers(response.headers);
+        headers.delete("x-peershare-cookie-note");
+        return new Response(response.body, {
+          status: response.status,
+          statusText: response.statusText,
+          headers,
+        });
+      } catch (error) {
+        this.traffic.record({
+          ...entry,
+          status: 0,
+          ms: Date.now() - started,
+          note: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
     };
   }
 

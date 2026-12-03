@@ -1,3 +1,4 @@
+import type { TrafficSnapshot } from "@statewalker/peershare.share";
 import {
   addressPath,
   type Bookmark,
@@ -51,6 +52,7 @@ import {
   PresenceDot,
   ShareYourOwnLink,
 } from "./status.js";
+import { TrafficPanel } from "./traffic.js";
 
 // ——— Before joining (scenarios G1, G2) ———————————————————————————————————
 
@@ -343,6 +345,8 @@ export interface GuestViewerProps {
   hostRequests?: GuestHostRequest[];
   /** `RequestHost`: ask the Sharer to also share an address of a service. */
   onAskHost?: (serviceId: string, target: string) => void;
+  /** What this page's sessions asked for, per host: the list read aloud on a call. */
+  traffic?: () => TrafficSnapshot;
   /** PeerShare's sharing page, for a Guest to share their own services (`/` by default). */
   shareHref?: string;
 }
@@ -380,6 +384,7 @@ export function GuestViewer({
   detected,
   hostRequests = [],
   onAskHost,
+  traffic,
   shareHref,
 }: GuestViewerProps) {
   const service = services.find((s) => s.id === selected) ?? services[0];
@@ -422,6 +427,9 @@ export function GuestViewer({
             shared={service.origins ?? []}
             onAsk={(target) => onAskHost(service.id, target)}
           />
+        )}
+        {traffic != null && (
+          <TrafficPanel load={traffic} label="your side" className="border-b px-3 py-1" />
         )}
         {renderService(service)}
       </div>
