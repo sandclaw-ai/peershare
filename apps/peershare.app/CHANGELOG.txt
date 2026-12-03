@@ -6,6 +6,67 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.19.0 — 2026-12-03 — The receiver's page: one address bar, shares as tabs
+
+  Changed
+  - The receiver's top line is: PeerShare | the sharer | Reload and ONE
+    address bar. Below it is a row with one button per share; the share that
+    is open shows ITS bookmarks inside its button, so they belong to it.
+    Pressing a bookmark opens it and writes its full address into the bar.
+  - The address bar is smart: paste a full address and the share that has
+    that host (and port; the scheme does not matter) answers it and is
+    activated; another host of the same share opens on its own session; a
+    path goes to the open share. An address no share has is said so.
+    (A sharer whose PeerShare is too old to list its hosts: the open share
+    takes it, as before.)
+
+  Added
+  - The sharer can set where guests land: "Guests land on" in the share's
+    form, one of its bookmarks. The receiver opens that page first (marked
+    with a star among the bookmarks) instead of the start page.
+
+0.18.0 — 2026-12-03 — Request logs per share; Reload
+
+  Changed
+  - The request list is per SHARE, so a log can be attributed: it is behind
+    the share's "…" menu, "Show request logs" (on the sharer's page the
+    share's card, on the receiver's page the "…" at the end of the address
+    row). It always records, the last 500; while the dialog is open it keeps
+    up to 2000. "Clear" empties that share's list.
+  - The list is detailed and colour-coded: time, what it was for (symbols:
+    page, script, stylesheet, image, font, audio/video, data, live
+    connection), cookies (hover for names sent, kept, refused), redirects
+    (hover for where), method, path, status, time, size, type, host; green
+    answered, blue moved, amber a 4xx, red a 5xx or no answer. Filter by
+    host, text, or only problems; "Copy summary" for a message.
+
+  Added
+  - A Reload button in the receiver's address row, like a browser's: the
+    page shown in the share reloads itself (a page without the shim is
+    opened again at the page opened last).
+
+0.17.0 — 2026-12-03 — Where the list comes from, and cookies per request
+
+  Added
+  - "Requests per host" starts with facts about its side: the browser
+    ("Firefox 133 on macOS"), the PeerShare page's version, and, on the
+    sharer's side, which proxy answered and whether its cookie jar reports
+    ("active", or why not: an older proxy, --no-cookie-jars, the extension).
+    The copied text starts with the same lines.
+  - Every request in the list can carry a cookie line, by cookie NAME only:
+    what the proxy sent to the app and what it kept or refused. It is shown
+    for the latest requests of a host, failed or not, and in the copied text
+    for failed ones and the latest ok ones: a login that loses its cookie is
+    then read off the list. On the receiver's side only "the proxy kept
+    cookies from this answer" is known: the cookies live at the proxy.
+
+  Changed
+  - The help's "The local proxy" page names the latest proxy and the latest
+    extension, from the code itself (proxy/version.ts, the extension's
+    package.json), so they cannot go stale. It says that a running proxy
+    keeps its old version until restarted, and that the extension is a
+    different program with its own numbers, which can do less.
+
 0.16.0 — 2026-12-03 — Requests per host, on both sides
 
   Added

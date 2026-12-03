@@ -9,6 +9,7 @@ import {
   AllowHostRequest,
   type AppRuntime,
   CheckHostRequest,
+  ClearTraffic,
   CloseSession,
   DenyHostRequest,
   EditService,
@@ -38,6 +39,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -107,6 +109,7 @@ function toView(s: PeerShareSnapshot["sharer"]["services"][number]): Service {
     warnings,
     ...(s.allowFraming === true ? { allowFraming: true } : {}),
     ...(s.bookmarks != null ? { bookmarks: s.bookmarks } : {}),
+    ...(s.launch != null ? { launch: s.launch } : {}),
     ...(s.extraTargets != null ? { extraTargets: s.extraTargets } : {}),
     ...(s.patch === true ? { patch: true } : {}),
     ...(s.stubServiceWorker === true ? { stubServiceWorker: true } : {}),
@@ -193,7 +196,8 @@ export function SharerScreen({ proxy, invitations, version }: SharerScreenProps 
         setInviteOpen(true);
       }}
       diagnostics={() => call(GetDiagnostics, undefined)}
-      traffic={() => call(GetTraffic, undefined)}
+      traffic={(serviceId, open) => call(GetTraffic, { serviceId, open })}
+      onClearTraffic={(serviceId) => call(ClearTraffic, { serviceId })}
       {...(version != null ? { version } : {})}
       onAdd={(draft, kind) => void call(AddService, { ...draft, kind })}
       onEdit={(id, draft, kind) => void call(EditService, { id, draft: { ...draft, kind } })}
@@ -219,11 +223,20 @@ export interface GuestScreenProps {
   /** Per service: the addresses its page tried to reach and could not (the page that hosts the frames sees them). */
   detected?: Record<string, string[]>;
   /** What this page's sessions asked for, per host. */
-  traffic?: () => TrafficSnapshot;
+  traffic?: (serviceId: string, open: boolean) => TrafficSnapshot;
+  /** Empties one share's list. */
+  onClearTraffic?: (serviceId: string) => void;
 }
 
 /** A Guest's page (scenarios G1–G4): the invite and its outcomes, then the Viewer. */
-export function GuestScreen({ link, sharerName, frameFor, detected, traffic }: GuestScreenProps) {
+export function GuestScreen({
+  link,
+  sharerName,
+  frameFor,
+  detected,
+  traffic,
+  onClearTraffic,
+}: GuestScreenProps) {
   const { guest } = usePeerShare();
   const call = useCall();
   const [joining, setJoining] = useState(false);
@@ -240,6 +253,30 @@ export function GuestScreen({ link, sharerName, frameFor, detected, traffic }: G
   // The page opened last in each Service. `n` counts, so that opening the same one again
   // (after clicking away inside the frame) loads it again.
   const [opened, setOpened] = useState<Record<string, { path: string; n: number }>>({});
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
+
+  // The browser's Reload: the page inside the frame reloads itself (its shim answers). A page
+  // without a shim (an error page, a file) does not answer, and the frame is opened again, at the
+  // page opened last, which is what a Reload that could not be done is closest to.
+  const reload = (serviceId: string) => {
+    const frame = frames.current.get(serviceId);
+    if (frame?.contentWindow == null) return;
+    let answered = false;
+    const onAck = (event: MessageEvent) => {
+      if (event.source === frame.contentWindow && event.data?.peershare === "reload-ack")
+        answered = true;
+    };
+    window.addEventListener("message", onAck);
+    frame.contentWindow.postMessage({ peershare: "reload" }, "*");
+    setTimeout(() => {
+      window.removeEventListener("message", onAck);
+      if (!answered)
+        setOpened((all) => ({
+          ...all,
+          [serviceId]: { path: all[serviceId]?.path ?? "/", n: (all[serviceId]?.n ?? 0) + 1 },
+        }));
+    }, 700);
+  };
 
   const revoked = guest.stage === "revoked";
   // Revoked is shown in the Viewer, in place of the service: the Guest was in it.
@@ -314,6 +351,7 @@ export function GuestScreen({ link, sharerName, frameFor, detected, traffic }: G
     name: c.name,
     paused: c.paused,
     ...(c.bookmarks != null ? { bookmarks: c.bookmarks } : {}),
+    ...(c.launch != null ? { launch: c.launch } : {}),
     ...(c.origins != null ? { origins: c.origins } : {}),
     ...(c.rules != null ? { rules: c.rules } : {}),
   }));
@@ -328,8 +366,10 @@ export function GuestScreen({ link, sharerName, frameFor, detected, traffic }: G
       onSelect={setSelected}
       detected={detected}
       traffic={traffic}
+      onClearTraffic={onClearTraffic}
       hostRequests={guest.hostRequests ?? []}
       onAskHost={(serviceId, target) => void call(RequestHost, { serviceId, target })}
+      onReload={reload}
       onOpenAddress={(id, path) =>
         setOpened((all) => ({ ...all, [id]: { path, n: (all[id]?.n ?? 0) + 1 } }))
       }
@@ -340,11 +380,15 @@ export function GuestScreen({ link, sharerName, frameFor, detected, traffic }: G
       renderService={(service) => (
         <iframe
           key={`${service.id} ${opened[service.id]?.n ?? 0}`}
+          ref={(el) => {
+            if (el != null) frames.current.set(service.id, el);
+            else frames.current.delete(service.id);
+          }}
           title={`${service.name}, shared by ${name}`}
           className="w-full flex-1 border-0"
           // A srcdoc frame shares this page's origin: static text only, never the
           // Sharer's words (a Service name is theirs to choose).
-          {...(frameFor?.(service, opened[service.id]?.path) ?? {
+          {...(frameFor?.(service, opened[service.id]?.path ?? service.launch) ?? {
             srcDoc: `<!doctype html><p style="font-family:system-ui;margin:2rem">Opening…</p>`,
           })}
         />

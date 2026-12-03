@@ -32,6 +32,8 @@ export interface Service {
   allowFraming?: boolean;
   /** Pages proposed to guests (`ServiceDraft.bookmarks`). */
   bookmarks?: Bookmark[];
+  /** The page guests land on first (`ServiceDraft.launch`). */
+  launch?: string;
   /** The app's other addresses (`ServiceDraft.extraTargets`). */
   extraTargets?: string[];
   /** The URL patch is on (`ServiceDraft.patch`). */
@@ -89,6 +91,8 @@ export interface ServiceDraft {
   allowFraming?: boolean;
   /** Pages inside the service, proposed to guests. */
   bookmarks?: Bookmark[];
+  /** The page guests land on first, instead of the start page: usually one of the bookmarks. */
+  launch?: string;
   /**
    * Other addresses of the same app, one origin each for guests: a login host it redirects to.
    * Reached the same way as the first (`validateDraft`'s kind).

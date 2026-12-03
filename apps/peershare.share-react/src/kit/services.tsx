@@ -1,3 +1,4 @@
+import type { TrafficSnapshot } from "@statewalker/peershare.share";
 import { formatBookmarks, parseBookmarks } from "@statewalker/peershare.share";
 import {
   AlertDialog,
@@ -24,6 +25,7 @@ import {
   Cookie,
   Globe,
   Laptop,
+  ListTree,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -59,6 +61,7 @@ import {
   DropdownMenuTrigger,
   Switch,
 } from "./primitives.js";
+import { RequestLogsDialog } from "./request-logs.js";
 import { HealthBadge, KindBadge } from "./status.js";
 
 /** The page's own origin: what a Direct service must allow (CORS). */
@@ -267,6 +270,9 @@ export interface ServiceCardProps {
   onEdit?: () => void;
   onMakeDefault?: () => void;
   onRemove?: () => void;
+  /** This share's request list (`GetTraffic`); with it the "…" menu offers "Show request logs". */
+  traffic?: (open: boolean) => Promise<TrafficSnapshot> | TrafficSnapshot;
+  onClearTraffic?: () => void | Promise<void>;
 }
 
 export function ServiceCard({
@@ -276,8 +282,11 @@ export function ServiceCard({
   onEdit,
   onMakeDefault,
   onRemove,
+  traffic,
+  onClearTraffic,
 }: ServiceCardProps) {
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
   return (
     <Card className={cn("grid gap-3 p-4", !service.enabled && "bg-muted/30")}>
       <div className="flex items-start gap-3">
@@ -324,6 +333,11 @@ export function ServiceCard({
               <DropdownMenuItem disabled={service.isDefault} onSelect={onMakeDefault}>
                 <Star /> Make default
               </DropdownMenuItem>
+              {traffic != null && (
+                <DropdownMenuItem onSelect={() => setLogsOpen(true)}>
+                  <ListTree /> Show request logs
+                </DropdownMenuItem>
+              )}
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
                 <Trash2 /> Remove
@@ -339,6 +353,15 @@ export function ServiceCard({
             <RefreshCw /> Test again
           </Button>
         </div>
+      )}
+      {traffic != null && (
+        <RequestLogsDialog
+          open={logsOpen}
+          onOpenChange={setLogsOpen}
+          title={service.name}
+          load={traffic}
+          onClear={() => onClearTraffic?.()}
+        />
       )}
       <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
         <AlertDialogContent>
@@ -428,6 +451,11 @@ export function ServiceForm({
   const errors = current != null && !current.ok ? current.errors : {};
   const pages = parseBookmarks(bookmarkText, draft.target.trim());
   const others = parseExtraTargets(extraText, draft);
+  // The launch page is one of the pages listed, or the service's start page (none).
+  const launchStillListed =
+    draft.launch == null ||
+    draft.launch === "" ||
+    pages.bookmarks.some((b) => b.path === draft.launch);
   return (
     <form
       noValidate
@@ -445,6 +473,10 @@ export function ServiceForm({
               // Left out when there never were any; an empty list clears them.
               ...(pages.bookmarks.length > 0 || initial.bookmarks != null
                 ? { bookmarks: pages.bookmarks }
+                : {}),
+              // Empty clears it; one that is no longer a page of the list is dropped with it.
+              ...(draft.launch != null || initial.launch != null
+                ? { launch: launchStillListed ? (draft.launch ?? "") : "" }
                 : {}),
               ...(others.targets.length > 0 || initial.extraTargets != null
                 ? { extraTargets: others.targets }
@@ -618,6 +650,28 @@ export function ServiceForm({
             : "Pages your guests can open with one click. One per line: Label | path or full URL."}
         </p>
       </div>
+      {pages.bookmarks.length > 0 && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="service-launch">Guests land on</Label>
+          <select
+            id="service-launch"
+            className="border-input h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+            value={launchStillListed ? (draft.launch ?? "") : ""}
+            onChange={(e) => setDraft({ ...draft, launch: e.target.value })}
+          >
+            <option value="">The start page</option>
+            {pages.bookmarks.map((b) => (
+              <option key={`${b.label} ${b.path}`} value={b.path}>
+                {b.label} ({b.path})
+              </option>
+            ))}
+          </select>
+          <p className="text-muted-foreground text-xs">
+            The page a guest sees first when they open this service. They can go anywhere from
+            there.
+          </p>
+        </div>
+      )}
       <PatchSwitch
         checked={draft.patch === true}
         onChange={(on) => setDraft({ ...draft, patch: on })}

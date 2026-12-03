@@ -8,6 +8,7 @@ import { decodeInvite } from "@statewalker/httpeers-share";
 import {
   createRuntime,
   createTraffic,
+  describeBrowser,
   type GuestFetch,
   type GuestSocket,
   guestFetchSlot,
@@ -15,14 +16,21 @@ import {
   type HouseRules,
   hostSessionName,
   Join,
+  kindOf,
   ListSharedServices,
+  OPEN_CAPACITY,
   pathOnly,
   peershare,
   Resume,
+  shortType,
+  splitHostPath,
+  type TrafficLog,
+  USUAL_CAPACITY,
 } from "@statewalker/peershare.share";
 import { browserMesh, idbSharerStore } from "@statewalker/peershare.share/browser";
 import { GuestScreen, PeerShareProvider, usePeerShare } from "@statewalker/peershare.share-react";
 import { useEffect, useRef, useState } from "react";
+import { BUILD } from "./build.js";
 import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
 import { followHosts, originPairs, toHost, withAppOrigins } from "./host-sessions.js";
@@ -31,8 +39,21 @@ import { withPageConfig } from "./page-rewrite.js";
 import { listenForMissingHosts, listenForSockets, type SessionFrame } from "./socket-channel.js";
 import { APP_SERVICE_KEY, openSession, randomSessionName } from "./vendor/session-shell/client.js";
 
-/** What this page's sessions asked of the Sharer, per host: read from "Requests per host". */
-const traffic = createTraffic();
+/** What this page's sessions asked of the Sharer, one list per share: read from "Show request logs". */
+const logs = new Map<string, TrafficLog>();
+
+function trafficFor(serviceId: string): TrafficLog {
+  let log = logs.get(serviceId);
+  if (log == null) {
+    log = createTraffic(USUAL_CAPACITY, Date.now, () => ({
+      browser: describeBrowser(),
+      "PeerShare page": `${BUILD.version} (${BUILD.commit})`,
+      side: "receiver (what this browser's session asked the Sharer for)",
+    }));
+    logs.set(serviceId, log);
+  }
+  return log;
+}
 
 /** The host a request is for, as the app knows it; the session's own host when the app's is not listed. */
 function hostLabel(appOrigin: string | undefined, requestUrl: string): string {
@@ -210,6 +231,7 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                     method: request.method,
                     path: pathOnly(new URL(request.url).pathname),
                   };
+                  const accept = request.headers.get("accept");
                   let answer: Response;
                   try {
                     answer = await guestFetch()(
@@ -220,20 +242,47 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                       ),
                     );
                   } catch (error) {
-                    traffic.record({
+                    trafficFor(service.id).record({
                       ...seen,
+                      kind: kindOf({ method: request.method, path: seen.path, accept }),
                       status: 0,
                       ms: Date.now() - started,
                       note: error instanceof Error ? error.message : String(error),
                     });
                     throw error;
                   }
-                  traffic.record({
+                  trafficFor(service.id).record({
                     ...seen,
+                    kind: kindOf({
+                      method: request.method,
+                      path: seen.path,
+                      contentType: answer.headers.get("content-type"),
+                      accept,
+                    }),
                     status: answer.status,
                     ms: Date.now() - started,
+                    ...(answer.headers.has("content-length") &&
+                    Number.isFinite(Number(answer.headers.get("content-length")))
+                      ? { size: Number(answer.headers.get("content-length")) }
+                      : {}),
+                    ...(shortType(answer.headers.get("content-type")) != null
+                      ? { type: shortType(answer.headers.get("content-type")) as string }
+                      : {}),
+                    ...(answer.status >= 300 &&
+                    answer.status < 400 &&
+                    answer.headers.has("location")
+                      ? { redirect: pathOnly(answer.headers.get("location") as string) }
+                      : {}),
                     ...(answer.headers.get("x-peershare-refusal") != null
                       ? { note: answer.headers.get("x-peershare-refusal") as string }
+                      : {}),
+                    // The cookies themselves live at the Sharer's proxy, never in this browser:
+                    // all that is known here is that the proxy kept some from this answer.
+                    ...(answer.headers.get("x-peershare-cookies") === "kept"
+                      ? {
+                          cookies:
+                            "the proxy kept cookies from this answer (names: see the Sharer's list)",
+                        }
                       : {}),
                   });
                   return withPageConfig(followHosts(answer, request.url, index, origins, roots), {
@@ -263,9 +312,13 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
         .catch(() => opening.current.delete(key));
     }
     // What is open, until what was asked for is: a changed host list does not blank the frame.
-    const url = current?.urls[0];
+    // A path may be for another of the share's hosts (`/__peershare/h1/login`): it opens on that
+    // host's own session, as the page there would be.
+    const { index: at, path: rest } =
+      path != null ? splitHostPath(path) : { index: 0, path: undefined };
+    const url = current?.urls[at] ?? current?.urls[0];
     if (url == null) return { srcDoc: "<p style='font-family:system-ui;margin:2rem'>Opening…</p>" };
-    return { src: path != null ? new URL(path, url).href : url };
+    return { src: rest != null ? new URL(rest, url).href : url };
   };
 
   return (
@@ -276,9 +329,12 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
         sharerName={sharerName}
         frameFor={frameFor}
         detected={detected}
-        traffic={() =>
-          traffic.snapshot("What this browser's session asked the Sharer for, per host")
-        }
+        traffic={(serviceId, open) => {
+          const list = trafficFor(serviceId);
+          list.setCapacity(open ? OPEN_CAPACITY : USUAL_CAPACITY);
+          return list.snapshot("What this browser's session asked the Sharer for, for this share");
+        }}
+        onClearTraffic={(serviceId) => trafficFor(serviceId).clear()}
       />
     </PeerShareProvider>
   );

@@ -88,13 +88,86 @@ describe("GuestScreen", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Join Dirk/ }));
     });
-    const field = await screen.findByLabelText("Address in this service");
+    const field = await screen.findByLabelText("Address");
     fireEvent.change(field, { target: { value: "http://shop.localhost/tenant/maps?x=1#y" } });
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(frameFor.mock.lastCall?.[1]).toBe("/tenant/maps?x=1#y");
 
     fireEvent.click(screen.getByRole("button", { name: "Orders" }));
     expect(frameFor.mock.lastCall?.[1]).toBe("/account/orders");
+  });
+
+  it("lands on the launch page, shows bookmarks inside their share's tab, and writes an opened page in the address bar", async () => {
+    const { rt, setCatalog } = standInPeerShare();
+    setCatalog([
+      {
+        id: "shop",
+        name: "Shop",
+        isDefault: true,
+        paused: false,
+        bookmarks: [
+          { label: "Orders", path: "/orders" },
+          { label: "Cart", path: "/cart" },
+        ],
+        launch: "/orders",
+        origins: ["http://shop.x.localhost", "http://auth.x.localhost:8443"],
+      } as never,
+      {
+        id: "docs",
+        name: "Docs",
+        isDefault: false,
+        paused: false,
+        bookmarks: [{ label: "Guide", path: "/guide" }],
+        origins: ["http://docs.x.localhost:8080"],
+      } as never,
+    ]);
+    const frameFor = vi.fn((_service: { id: string }, path?: string) => ({
+      srcDoc: path ?? "start",
+    }));
+    render(
+      <PeerShareProvider rt={rt}>
+        <GuestScreen
+          link="https://x/invite#join=x&from=Dirk"
+          sharerName="Dirk"
+          frameFor={frameFor}
+        />
+      </PeerShareProvider>,
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Join Dirk/ }));
+    });
+    // The first page is the launch page.
+    await screen.findByRole("tab", { name: "Shop" });
+    expect(frameFor.mock.lastCall?.[1]).toBe("/orders");
+    // The open share's bookmarks are in the strip, the other share's are not.
+    expect(screen.getByRole("button", { name: /Cart/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Guide" })).toBeNull();
+
+    // A bookmark opens its page and writes its full address into the bar.
+    fireEvent.click(screen.getByRole("button", { name: /Cart/ }));
+    expect(frameFor.mock.lastCall?.[1]).toBe("/cart");
+    expect((screen.getByLabelText("Address") as HTMLInputElement).value).toBe(
+      "http://shop.x.localhost/cart",
+    );
+
+    // A full address of the other share activates that share and opens it there.
+    fireEvent.change(screen.getByLabelText("Address"), {
+      target: { value: "http://docs.x.localhost:8080/guide?q=1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(screen.getByRole("tab", { name: "Docs" }).getAttribute("aria-selected")).toBe("true");
+    expect(frameFor.mock.lastCall?.[0]).toMatchObject({ id: "docs" });
+    expect(frameFor.mock.lastCall?.[1]).toBe("/guide?q=1");
+
+    // ...and a host no share has is said so, nothing opened.
+    fireEvent.change(screen.getByLabelText("Address"), {
+      target: { value: "http://elsewhere.example/x" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    expect(screen.getByText(/None of the shared services has that address/)).toBeTruthy();
+    // The page open is still the one before.
+    expect(frameFor.mock.lastCall?.[0]).toMatchObject({ id: "docs" });
+    expect(frameFor.mock.lastCall?.[1]).toBe("/guide?q=1");
   });
 
   it("Join sends the link; the Viewer then lists Dirk's Services; Close session ends it", async () => {

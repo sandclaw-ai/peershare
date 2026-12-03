@@ -131,6 +131,21 @@ describe("a service with two hosts", () => {
 
     // The login: shop → login host → shop, each a session origin of its own, the cookies kept.
     await shown.getByText("welcome shop").waitFor({ timeout: 60_000 });
+
+    // The browser's Reload button: the page inside the frame loads again (its own marker is gone).
+    const first = await viewerFrame(claudia.tab, peershare.sessionUrl);
+    await first.evaluate(() => {
+      (window as unknown as { __marker: number }).__marker = 1;
+    });
+    await claudia.tab.getByRole("button", { name: "Reload this page" }).click();
+    await expect
+      .poll(async () =>
+        (await viewerFrame(claudia.tab, peershare.sessionUrl))
+          .evaluate(() => (window as unknown as { __marker?: number }).__marker ?? 0)
+          .catch(() => 1),
+      )
+      .toBe(0);
+    await shown.getByText("welcome shop").waitFor({ timeout: 60_000 });
     const sessionUrl = peershare.sessionUrl;
     const frame = await viewerFrame(claudia.tab, sessionUrl);
     expect(new URL(frame.url()).hostname).not.toContain("-h");
@@ -163,16 +178,33 @@ describe("a service with two hosts", () => {
     await shown.getByText("account page of auth").waitFor({ timeout: 30_000 });
     expect(new URL((await viewerFrame(claudia.tab, sessionUrl)).url()).hostname).toContain("-h1");
 
-    // Both sides can list the requests per host, from their own end, to read aloud on a call.
+    // Both sides can show this share's request logs from its "…" menu, to read aloud on a call.
     for (const [tab, side] of [
       [claudia.tab, "receiver"],
       [dirk.tab, "sharer"],
     ] as const) {
-      await tab.getByRole("button", { name: /Requests per host/ }).click();
-      const list = tab.getByLabel("Requests per host", { exact: true });
-      await list.getByText(`shop.demo.localhost:${shopPort}`).waitFor({ timeout: 15_000 });
-      await list.getByText(`auth.demo.localhost:${authPort}`).waitFor({ timeout: 15_000 });
-      expect(await list.innerText(), side).toMatch(/\d+ requests/);
+      await tab
+        .getByRole("button", { name: side === "sharer" ? "More for Shop" : "More for this share" })
+        .click();
+      await tab.getByRole("menuitem", { name: "Show request logs" }).click();
+      const dialog = tab.getByRole("dialog", { name: /Request logs: Shop/ });
+      const list = dialog.getByRole("list", { name: "Requests" });
+      await list.getByText(`shop.demo.localhost:${shopPort}`).first().waitFor({ timeout: 15_000 });
+      await list.getByText(`auth.demo.localhost:${authPort}`).first().waitFor({ timeout: 15_000 });
+      const text = await dialog.innerText();
+      // Where the list comes from: the browser on both sides, the proxy and its cookie jar on the sharer's.
+      expect(text, side).toMatch(/browser\s+\S+/i);
+      if (side === "sharer") {
+        expect(text).toMatch(/proxy\s+\d+\.\d+\.\d+/);
+        expect(text).toMatch(/cookie jar\s+active/);
+        // The cookie symbol is there for the requests that had cookies.
+        expect(await list.getByRole("img", { name: "cookies" }).count()).toBeGreaterThan(0);
+      }
+      // Clear empties this share's list (it then fills again from the next request, so only check it shrinks).
+      const before = await list.getByRole("listitem").count();
+      await dialog.getByRole("button", { name: "Clear" }).click();
+      await expect.poll(async () => list.getByRole("listitem").count()).toBeLessThan(before);
+      await tab.keyboard.press("Escape");
     }
 
     expect([...dirk.errors, ...claudia.errors]).toEqual([]);

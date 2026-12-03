@@ -34,7 +34,6 @@ import {
   ServicesHeader,
 } from "./services.js";
 import { BrandMark, HelpLink, PresenceDot } from "./status.js";
-import { TrafficPanel } from "./traffic.js";
 
 /**
  * The Sharer's whole page (scenarios S1–S7), controlled: every change is a callback that the
@@ -79,8 +78,10 @@ export interface SharerPageProps {
   onRevoke?: (peerId: string) => void;
   /** `GetDiagnostics`: "Copy diagnostics", for when something does not work. */
   diagnostics?: () => Promise<string>;
-  /** `GetTraffic`: what reached the apps, per host. */
-  traffic?: () => Promise<TrafficSnapshot>;
+  /** `GetTraffic`: what reached one share's app, per host; `open` while its list is shown. */
+  traffic?: (serviceId: string, open: boolean) => Promise<TrafficSnapshot>;
+  /** `ClearTraffic`: empties one share's list. */
+  onClearTraffic?: (serviceId: string) => void | Promise<void>;
   /** This page's build ("0.5.1"), shown beside "Copy diagnostics". */
   version?: string;
   /** Story states: open the add dialog, or the edit dialog of a service. */
@@ -183,6 +184,13 @@ export function SharerPage(props: SharerPageProps) {
                     onEdit={() => setDialog({ mode: "edit", id: s.id })}
                     onMakeDefault={() => props.onMakeDefault?.(s.id)}
                     onRemove={() => props.onRemove?.(s.id)}
+                    {...(props.traffic != null
+                      ? {
+                          traffic: (open: boolean) =>
+                            props.traffic?.(s.id, open) as Promise<TrafficSnapshot>,
+                          onClearTraffic: () => props.onClearTraffic?.(s.id),
+                        }
+                      : {})}
                   />
                 ))}
               </div>
@@ -197,7 +205,6 @@ export function SharerPage(props: SharerPageProps) {
             onRevoke={props.onRevoke}
           />
           <KeepTabOpen />
-          {props.traffic != null && <TrafficPanel load={props.traffic} label="your side" />}
           {props.diagnostics != null && (
             <div className="text-muted-foreground grid gap-1 px-1 text-xs">
               <p>Something not working? Send this with your question:</p>

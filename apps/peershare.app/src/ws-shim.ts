@@ -174,3 +174,14 @@ if (NativeWorker != null) {
     },
   });
 }
+
+// ——— Reload, like a browser's button ———
+//
+// The Viewer's Reload button asks the page inside the frame to reload itself: the frame is on
+// another origin, so the Viewer cannot do it. Only the Viewer (the parent) is listened to, and it
+// is told, so that it can open the frame again when a page has no shim to answer.
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent || event.data?.peershare !== "reload") return;
+  window.parent.postMessage({ peershare: "reload-ack" }, "*");
+  location.reload();
+});

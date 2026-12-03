@@ -94,9 +94,8 @@ export async function dirkSharesClaudiaViews(init: ScenarioInit): Promise<void> 
   };
   await claudia.tab.getByRole("button", { name: "Orders" }).click();
   await opened("/account/orders");
-  await claudia.tab
-    .getByLabel("Address in this service")
-    .fill("http://shop.localhost/tenant/maps?x=1");
+  // A path goes to the open share (a full address goes to the share that has its host).
+  await claudia.tab.getByLabel("Address", { exact: true }).fill("/tenant/maps?x=1");
   await claudia.tab.getByRole("button", { name: "Open", exact: true }).click();
   await opened("/tenant/maps?x=1");
   // And Dirk sees who joined.
