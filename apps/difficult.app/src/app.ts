@@ -247,6 +247,27 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
       return send(res, 200, `@import url("${shopOrigin()}/assets/style.css");`, "text/css");
     if (path === "/assets/dynamic.css") return send(res, 200, ":root{--dynamic:1}", "text/css");
     if (path === "/oidc/cb") return page(res, "", "");
+    // Web Workers, by URL: a classic script and a module script, each loading a file relative to itself.
+    if (path === "/worker-lib.js")
+      return send(res, 200, `self.libTag = (x) => \`lib:\${x}\`;`, "text/javascript");
+    if (path === "/worker-lib-module.js")
+      return send(res, 200, `export const tag = (x) => \`lib:\${x}\`;`, "text/javascript");
+    const socketWorker = (tag: string) =>
+      `onmessage = (e) => { const ws = new WebSocket(e.data); ws.onopen = () => ws.send("ping"); ws.onmessage = (m) => postMessage(${tag}(String(m.data))); ws.onerror = () => postMessage("error"); };`;
+    if (path === "/worker-classic.js")
+      return send(
+        res,
+        200,
+        `importScripts("./worker-lib.js");\n${socketWorker("self.libTag")}`,
+        "text/javascript",
+      );
+    if (path === "/worker-module.js")
+      return send(
+        res,
+        200,
+        `import { tag } from "./worker-lib-module.js";\n${socketWorker("tag")}`,
+        "text/javascript",
+      );
     if (path === "/landing")
       return send(
         res,
@@ -357,6 +378,13 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
         return send(res, 400, "Invalid parameter: redirect_uri", "text/plain");
       return void res.writeHead(302, { location: `${redirect}?code=ok` }).end();
     }
+    if (url.pathname === "/api/ws-login")
+      return void res
+        .writeHead(200, {
+          "content-type": "text/plain",
+          "set-cookie": "wsauth=1; Path=/; HttpOnly",
+        })
+        .end("ok");
     if (url.pathname === "/api/whoami")
       return send(res, 200, `auth sees cookie=${req.headers.cookie ?? ""}`, "text/plain");
     if (url.pathname === "/account") {
@@ -401,14 +429,59 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
     );
   }
 
-  /** A socket that answers `ping` with `pong`. */
-  const sockets = (server: Server, path: string) =>
-    new WebSocketServer({ server, path }).on("connection", (socket) =>
+  /**
+   * The sockets of one host: `/live` and `/ws` answer `ping` with `pong`; `/ws-lab?mode=…` is the
+   * lab for what makes a socket hard to carry. Upgrades are routed by hand, so a handshake can be
+   * refused (401, 403) before it is accepted, as a real server does.
+   *
+   *   echo           text and binary frames come back as they are (default)
+   *   greet          the server speaks first, before the client has sent anything
+   *   close          the first message makes the server close with code 4001 and reason "bye"
+   *   secure-cookie  the handshake needs the cookie `wsauth=1`, set by /api/ws-login
+   *   secure-origin  the handshake needs `Origin` to be the login host's own origin
+   *
+   * A subprotocol offered as `v1.chat` is the one chosen, whatever else is offered.
+   */
+  function sockets(server: Server, own: () => string) {
+    const pong = new WebSocketServer({ noServer: true });
+    pong.on("connection", (socket) =>
       socket.on("message", (m) => socket.send(m.toString() === "ping" ? "pong" : "?")),
     );
-  const shopSockets = sockets(shop, "/ws");
-  const authSockets = sockets(auth, "/live");
-  const apiSockets = sockets(api, "/live");
+    const lab = new WebSocketServer({
+      noServer: true,
+      handleProtocols: (offered) =>
+        offered.has("v1.chat") ? "v1.chat" : (offered.values().next().value ?? false),
+    });
+    lab.on("connection", (socket, req) => {
+      const mode = new URL(req.url ?? "/", own()).searchParams.get("mode") ?? "echo";
+      if (mode === "greet") socket.send("hello-from-server");
+      socket.on("message", (data, isBinary) => {
+        if (mode === "close") socket.close(4001, "bye");
+        else socket.send(data, { binary: isBinary });
+      });
+    });
+    const refuse = (socket: import("node:stream").Duplex, status: number) => {
+      socket.write(`HTTP/1.1 ${status} Refused\r\nconnection: close\r\n\r\n`);
+      socket.destroy();
+    };
+    server.on("upgrade", (req, socket, head) => {
+      const url = new URL(req.url ?? "/", own());
+      if (url.pathname === "/live" || url.pathname === "/ws")
+        return void pong.handleUpgrade(req, socket, head, (ws) => pong.emit("connection", ws, req));
+      if (url.pathname !== "/ws-lab") return void refuse(socket, 404);
+      const mode = url.searchParams.get("mode");
+      if (mode === "secure-cookie" && cookiesOf(req).wsauth !== "1")
+        return void refuse(socket, 401);
+      if (mode === "secure-origin" && req.headers.origin !== own()) return void refuse(socket, 403);
+      lab.handleUpgrade(req, socket, head, (ws) => lab.emit("connection", ws, req));
+    });
+    return [pong, lab];
+  }
+  const allSockets = [
+    ...sockets(shop, shopOrigin),
+    ...sockets(auth, authOrigin),
+    ...sockets(api, apiOrigin),
+  ];
 
   [shopPort, authPort, apiPort] = await Promise.all([
     listen(shop, options.shopPort ?? 0),
@@ -434,8 +507,7 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
     seen,
     close: () =>
       new Promise((done) => {
-        for (const wss of [shopSockets, authSockets, apiSockets])
-          for (const c of wss.clients) c.terminate();
+        for (const wss of allSockets) for (const c of wss.clients) c.terminate();
         shop.closeAllConnections();
         auth.closeAllConnections();
         api.closeAllConnections();

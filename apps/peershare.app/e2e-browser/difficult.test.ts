@@ -264,12 +264,38 @@ describe("the Difficult App, shared", () => {
     await check("framing allowed", ["frame-deny", "ws-own"], { ...NONE, allowFraming: true });
     await check("login", ["login"], { ...NONE, extraHost: true });
     await check("calls to login host", ["fetch-other", "ws-other"], { ...NONE, extraHost: true });
+    await check("websockets: no patch", ["ws-subprotocol", "ws-binary", "ws-http-scheme"], {
+      ...NONE,
+      extraHost: true,
+    });
+    await check("websockets in workers: no patch", ["ws-worker-own", "ws-worker-url"], {
+      ...NONE,
+      extraHost: true,
+    });
     await check("oidc redirect", ["oidc-redirect"], { ...NONE, extraHost: true });
     // 4. Everything, with the patch.
     const all: Flags = { extraHost: true, patch: true, allowFraming: true, stubWorker: false };
     await check("calls to login host", ["fetch-other", "ws-other"], all);
     await check("absolute assets", ["abs-assets"], all);
     await check("oidc redirect", ["oidc-redirect"], all);
+    // 4b. WebSockets to another host, in every way a socket can be hard to carry.
+    const sockets: FeatureName[] = [
+      "ws-subprotocol",
+      "ws-binary",
+      "ws-order",
+      "ws-server-first",
+      "ws-close-code",
+      "ws-http-scheme",
+      "ws-concurrent",
+    ];
+    await check("websockets: patch on", sockets, all);
+    await check("websockets: hard ones", ["ws-cookie", "ws-origin-check"], all);
+    // Web Workers have a WebSocket of their own: blob, classic by URL, module by URL.
+    await check(
+      "websockets in workers",
+      ["ws-worker", "ws-worker-url", "ws-worker-module", "ws-worker-own"],
+      all,
+    );
     await check("strict CSP", ["csp-self", "fetch-other", "ws-other", "ws-own"], all);
     await absoluteLink(all);
     // 5. The app's own service worker, and the stand-in for it.

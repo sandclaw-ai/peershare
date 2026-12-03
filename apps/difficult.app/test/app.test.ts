@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 import { type DifficultApp, startDifficultApp } from "../src/app.ts";
 import { FEATURE_NAMES, FEATURES } from "../src/features.ts";
 
@@ -146,5 +147,75 @@ describe("the Keycloak-like login", () => {
         })
       ).status,
     ).toBe(200);
+  });
+});
+
+describe("the socket lab", () => {
+  const at = () =>
+    app.authOrigin.replace("auth.difficult.localhost", "127.0.0.1").replace("http", "ws");
+
+  /** A client that keeps what it gets, and reports how the handshake ended. */
+  function open(path: string, protocols?: string[], headers?: Record<string, string>) {
+    const ws = new WebSocket(`${at()}${path}`, protocols, { headers });
+    const got: (string | Buffer)[] = [];
+    ws.on("message", (data, isBinary) => got.push(isBinary ? (data as Buffer) : data.toString()));
+    const result = new Promise<{ ok: true } | { ok: false; status?: number }>((resolve) => {
+      ws.on("open", () => resolve({ ok: true }));
+      ws.on("unexpected-response", (_req, res) => resolve({ ok: false, status: res.statusCode }));
+      ws.on("error", () => resolve({ ok: false }));
+    });
+    const closed = new Promise<{ code: number; reason: string }>((resolve) =>
+      ws.on("close", (code, reason) => resolve({ code, reason: reason.toString() })),
+    );
+    return { ws, got, result, closed };
+  }
+  const until = async (cond: () => boolean) => {
+    for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 20));
+  };
+
+  it("echoes text and binary, and picks the subprotocol it likes", async () => {
+    const s = open("/ws-lab?mode=echo", ["v2.chat", "v1.chat"]);
+    expect(await s.result).toEqual({ ok: true });
+    expect(s.ws.protocol).toBe("v1.chat");
+    s.ws.send("hello");
+    s.ws.send(Buffer.from([1, 2, 3]));
+    await until(() => s.got.length === 2);
+    expect(s.got[0]).toBe("hello");
+    expect(Buffer.from(s.got[1] as Buffer)).toEqual(Buffer.from([1, 2, 3]));
+    s.ws.close();
+  });
+
+  it("speaks first when asked, and closes with its own code", async () => {
+    const greet = open("/ws-lab?mode=greet");
+    await greet.result;
+    await until(() => greet.got.length === 1);
+    expect(greet.got[0]).toBe("hello-from-server");
+    greet.ws.close();
+
+    const close = open("/ws-lab?mode=close");
+    await close.result;
+    close.ws.send("x");
+    expect(await close.closed).toEqual({ code: 4001, reason: "bye" });
+  });
+
+  it("refuses a handshake that lacks the cookie, or the Origin, with a status", async () => {
+    expect(await open("/ws-lab?mode=secure-cookie").result).toEqual({ ok: false, status: 401 });
+    expect(await open("/ws-lab?mode=secure-origin").result).toEqual({ ok: false, status: 403 });
+    const cookie = open("/ws-lab?mode=secure-cookie", undefined, { cookie: "wsauth=1" });
+    expect(await cookie.result).toEqual({ ok: true });
+    cookie.ws.close();
+    const origin = open("/ws-lab?mode=secure-origin", undefined, { origin: app.authOrigin });
+    expect(await origin.result).toEqual({ ok: true });
+    origin.ws.close();
+  });
+
+  it("answers the old ping on /live and /ws, and refuses anything else", async () => {
+    const live = open("/live");
+    await live.result;
+    live.ws.send("ping");
+    await until(() => live.got.length === 1);
+    expect(live.got[0]).toBe("pong");
+    live.ws.close();
+    expect(await open("/nope").result).toEqual({ ok: false, status: 404 });
   });
 });

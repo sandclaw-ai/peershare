@@ -41,6 +41,50 @@ async function protectedPost() {
   return "accepted";
 }
 
+/** A socket that keeps what it gets from the moment it exists, so nothing sent early is lost. */
+function connect(url, protocols) {
+  const ws = new WebSocket(url, protocols);
+  ws.binaryType = "arraybuffer";
+  const got = [];
+  const waiting = [];
+  const closed = new Promise((resolve) => {
+    ws.addEventListener("close", (e) =>
+      resolve({ code: e.code, reason: e.reason, wasClean: e.wasClean }),
+    );
+  });
+  ws.addEventListener("message", (e) => {
+    const next = waiting.shift();
+    if (next) next(e.data);
+    else got.push(e.data);
+  });
+  const opened = new Promise((resolve, reject) => {
+    ws.addEventListener("open", () => resolve(ws));
+    ws.addEventListener("error", () => reject(new Error("socket error")));
+    ws.addEventListener("close", (e) => reject(new Error(`closed ${e.code} before it opened`)));
+  });
+  const next = () =>
+    got.length ? Promise.resolve(got.shift()) : new Promise((r) => waiting.push(r));
+  return { ws, opened, next, closed };
+}
+
+/** The login host's socket lab: `mode` says what it does (see difficult.app/src/app.ts). */
+const lab = (mode) => `${cfg.authOrigin.replace(/^http/, "ws")}/ws-lab?mode=${mode}`;
+
+/** Asks a worker to open a socket to `url` and answer; what it answers is what it got. */
+async function viaWorker(worker, url, expected) {
+  const answer = new Promise((resolve) => {
+    // The app's own handler: it must see the worker's answer and nothing of PeerShare's.
+    worker.onmessage = (e) => resolve(e.data);
+    // A worker that cannot even load its script says so.
+    worker.onerror = (e) => resolve(`worker error: ${e.message || "its script did not load"}`);
+  });
+  worker.postMessage(url);
+  const got = await Promise.race([answer, timeout(6000, "the worker's socket")]);
+  worker.terminate();
+  if (got !== expected) throw new Error(`the worker's socket: ${JSON.stringify(got)}`);
+  return got;
+}
+
 const checks = {
   // Always: the page itself must still be inside the session.
   origin: async () => {
@@ -131,6 +175,124 @@ const checks = {
     navigator.serviceWorker.controller?.postMessage("hello worker");
     const reply = await Promise.race([answer, timeout(3000, "the worker's answer")]);
     return String(reply);
+  },
+  "ws-subprotocol": async () => {
+    const s = connect(lab("echo"), ["v2.chat", "v1.chat"]);
+    await s.opened;
+    const chosen = s.ws.protocol;
+    s.ws.close();
+    if (chosen !== "v1.chat") throw new Error(`the page got ${JSON.stringify(chosen)}`);
+    return chosen;
+  },
+  "ws-binary": async () => {
+    const size = 256 * 1024;
+    const bytes = new Uint8Array(size).map((_, i) => (i * 31 + 7) & 255);
+    const s = connect(lab("echo"));
+    await s.opened;
+    s.ws.send(bytes);
+    const back = new Uint8Array(await s.next());
+    s.ws.close();
+    if (back.length !== size) throw new Error(`${back.length} bytes came back`);
+    for (let i = 0; i < size; i++) if (back[i] !== bytes[i]) throw new Error(`byte ${i} differs`);
+    return `${size} bytes, intact`;
+  },
+  "ws-order": async () => {
+    const s = connect(lab("echo"));
+    await s.opened;
+    for (let i = 0; i < 200; i++) s.ws.send(String(i));
+    for (let i = 0; i < 200; i++) {
+      const got = await s.next();
+      if (got !== String(i)) throw new Error(`message ${i} came back as ${got}`);
+    }
+    s.ws.close();
+    return "200 in order";
+  },
+  "ws-server-first": async () => {
+    const s = connect(lab("greet"));
+    await s.opened;
+    const first = await s.next();
+    s.ws.close();
+    if (first !== "hello-from-server") throw new Error(`first message: ${first}`);
+    return first;
+  },
+  "ws-close-code": async () => {
+    const s = connect(lab("close"));
+    await s.opened;
+    s.ws.send("x");
+    const end = await s.closed;
+    if (end.code !== 4001 || end.reason !== "bye")
+      throw new Error(`closed ${end.code} ${end.reason}`);
+    return `${end.code} ${end.reason}`;
+  },
+  "ws-http-scheme": async () => {
+    const s = connect(`${cfg.authOrigin}/live`);
+    await s.opened;
+    s.ws.send("ping");
+    const answer = await s.next();
+    s.ws.close();
+    if (answer !== "pong") throw new Error(`answer: ${answer}`);
+    return answer;
+  },
+  "ws-concurrent": async () => {
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const urls = [
+      lab("echo"),
+      lab("echo"),
+      lab("echo"),
+      `${scheme}//${location.host}/ws-lab?mode=echo`,
+      `${scheme}//${location.host}/ws-lab?mode=echo`,
+      `${scheme}//${location.host}/ws-lab?mode=echo`,
+    ];
+    const sockets = urls.map((url) => connect(url));
+    await Promise.all(sockets.map((s) => s.opened));
+    sockets.forEach((s, i) => {
+      s.ws.send(`socket-${i}`);
+    });
+    const answers = await Promise.all(sockets.map((s) => s.next()));
+    sockets.forEach((s) => {
+      s.ws.close();
+    });
+    answers.forEach((a, i) => {
+      if (a !== `socket-${i}`) throw new Error(`socket ${i} got ${a}`);
+    });
+    return "6 sockets, each its own";
+  },
+  "ws-worker": async () => {
+    // A blob worker: its script is not seen by the session's worker.
+    const source = `onmessage = (e) => { const ws = new WebSocket(e.data); ws.onopen = () => ws.send("ping"); ws.onmessage = (m) => postMessage(String(m.data)); ws.onerror = () => postMessage("error"); };`;
+    const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+    return viaWorker(worker, `${cfg.authOrigin.replace(/^http/, "ws")}/live`, "pong");
+  },
+  "ws-worker-own": async () => {
+    const source = `onmessage = (e) => { const ws = new WebSocket(e.data); ws.onopen = () => ws.send("ping"); ws.onmessage = (m) => postMessage(String(m.data)); ws.onerror = () => postMessage("error"); };`;
+    const worker = new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    return viaWorker(worker, `${scheme}//${location.host}/ws`, "pong");
+  },
+  "ws-worker-url": () =>
+    viaWorker(
+      new Worker("/worker-classic.js"),
+      `${cfg.authOrigin.replace(/^http/, "ws")}/live`,
+      "lib:pong",
+    ),
+  "ws-worker-module": () =>
+    viaWorker(
+      new Worker("/worker-module.js", { type: "module" }),
+      `${cfg.authOrigin.replace(/^http/, "ws")}/live`,
+      "lib:pong",
+    ),
+  "ws-cookie": async () => {
+    await fetch(`${cfg.authOrigin}/api/ws-login`, { credentials: "include" });
+    const s = connect(lab("secure-cookie"));
+    await s.opened;
+    s.ws.close();
+    return "the handshake had its cookie";
+  },
+  "ws-origin-check": async () => {
+    const s = connect(lab("secure-origin"));
+    await s.opened;
+    s.ws.close();
+    return "the handshake had the right Origin";
   },
   "api-host": async () => {
     const data = await (await fetch(`${cfg.apiOrigin}/api/data`)).json();

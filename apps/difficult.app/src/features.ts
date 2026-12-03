@@ -83,6 +83,73 @@ export const FEATURES = {
     why: "The socket names the login host: on a Guest's computer, not the app's.",
     needs: { extraHost: true, patch: true },
   },
+  "ws-subprotocol": {
+    title: "WebSocket to the login host, offering subprotocols: the server picks one",
+    why: "The subprotocol is fixed by the handshake: the app's choice must come back to the page.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-binary": {
+    title: "WebSocket to the login host: a 256 KB binary frame, echoed",
+    why: "Binary frames cross the mesh in a framing of their own.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-order": {
+    title: "WebSocket to the login host: 200 numbered messages come back in order",
+    why: "A tunnel that reorders or drops under load breaks chats and games.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-server-first": {
+    title: "WebSocket to the login host: the server speaks first",
+    why: "Messages sent before the page's side is listening must be held, not lost.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-close-code": {
+    title: "WebSocket to the login host: the server closes with code 4001 and a reason",
+    why: "The page must see the app's own close code and reason.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-http-scheme": {
+    title: "WebSocket opened with an http:// URL (browsers accept it)",
+    why: "The scheme is not ws: a rewrite that only knows ws: and wss: misses it.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-concurrent": {
+    title: "Six sockets at once, to the app's own host and to the login host",
+    why: "Sockets share one mesh: each must keep its own messages.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-worker": {
+    title: "WebSocket in a blob Web Worker, to the login host",
+    why: "A blob worker's script is not seen by the session's worker: the page's shim puts the worker shim into it.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-worker-url": {
+    title:
+      "WebSocket in a classic Web Worker loaded by URL (which imports a file relative to itself)",
+    why: "The session's worker must put the shim into the script without changing the script's own address.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-worker-module": {
+    title:
+      "WebSocket in a module Web Worker loaded by URL (which imports a module relative to itself)",
+    why: "A module worker is shimmed with `import`, a classic one with `importScripts`: they are not interchangeable.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-worker-own": {
+    title: "WebSocket in a Web Worker, to the app's own host",
+    why: "A worker has its own WebSocket: even a socket to the app's own host would reach the session's host, and nothing else.",
+    needs: {},
+  },
+  "ws-cookie": {
+    title: "A WebSocket handshake that needs a login cookie of the login host",
+    why: "The handshake is made by the proxy, which must put the Guest's cookies on it (from the jar HTTP keeps) or the app refuses it.",
+    needs: { extraHost: true, patch: true },
+  },
+  "ws-origin-check": {
+    title: "A WebSocket handshake that checks Origin is the login host's own",
+    why: "The handshake is made by the proxy, which must send the app's own Origin as it does for HTTP, or the app refuses it.",
+    needs: { extraHost: true, patch: true },
+  },
   "api-host": {
     title: "A backend on a third host that the Sharer has not shared (until a Guest asks)",
     why: "The page calls it, and it is nowhere for the Guest: the Guest asks the Sharer to share it.",

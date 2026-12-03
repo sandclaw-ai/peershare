@@ -29,6 +29,8 @@ Three hosts (the third is a backend), all on `127.0.0.1` (`*.localhost` names re
 | `csp-self` | a strict CSP: everything from `'self'` | – (use with `fetch-other`: the fix makes the call same-origin) |
 | `keycloak-like` | a login page that says no for several labelled reasons: cookie, `Origin`, `Referer`, `Sec-Fetch-Site` | other address + *Fix links and live connections* (in `login-diagnosis.test.ts`, run through each route) |
 | `no-referrer` | a page that sends `Referrer-Policy: no-referrer` (Keycloak does), with a link and a form inside it | – |
+| `ws-subprotocol`, `ws-binary`, `ws-order`, `ws-server-first`, `ws-close-code`, `ws-http-scheme`, `ws-concurrent` | WebSockets to another host in the ways a socket is hard to carry: a chosen subprotocol, a 256 KB binary frame, 200 messages in order, a server that speaks first, a close code and reason, an `http://` URL, six sockets at once | other address + *Fix links and live connections* |
+| `ws-worker`, `ws-cookie`, `ws-origin-check` | a socket opened in a Web Worker; a handshake that needs a login cookie; a handshake that checks `Origin` | **gaps**: a worker has its own `WebSocket`, and the proxy's own socket client sends no cookie and no `Origin` |
 | `abs-assets` | stylesheets, images and fonts at the app's own absolute address: in its HTML, in its CSS (`@import`, `url()`), and made by a script | *Fix links and live connections* |
 | `oidc-redirect` | a login that builds its `redirect_uri` from `location`, which the login server checks | other address + *Fix links and live connections* |
 | `api-host` | a backend on a third host that was not shared: the Guest asks the Sharer for it | other address + *Fix links and live connections* (in `requests.test.ts`, the Sharer allows a Guest's request) |
