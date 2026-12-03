@@ -65,3 +65,22 @@ describe("CookieJar", () => {
     expect(jar.header(u("http://app.localhost/"))).toBe("l=1");
   });
 });
+
+describe("what the jar says it did", () => {
+  it("names each cookie with kept, deleted or why it was refused", () => {
+    const jar = new CookieJar();
+    const url = new URL("http://auth.x.localhost/realms/r/auth");
+    expect(jar.store(url, "KC_RESTART=a; Path=/realms/r/")).toEqual({
+      name: "KC_RESTART",
+      result: "kept",
+    });
+    expect(jar.store(url, "KC_RESTART=; Max-Age=0; Path=/realms/r/")).toEqual({
+      name: "KC_RESTART",
+      result: "deleted",
+    });
+    expect(jar.store(url, "X=1; Domain=elsewhere.example").result).toBe(
+      "refused: Domain=elsewhere.example",
+    );
+    expect(jar.store(url, "novalue").result).toBe("refused: no name");
+  });
+});

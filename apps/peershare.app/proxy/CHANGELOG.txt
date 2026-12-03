@@ -1,6 +1,15 @@
 PeerShare Proxy — changes
 =========================
 
+0.4.1 — 2026-12-03
+
+  Added
+  - Each answer carries a note of what the cookie jar did for that request,
+    by cookie NAME only ("sent AUTH_SESSION_ID; kept KC_RESTART; refused:
+    Domain=… X"). The sharer's page shows it in "Requests per host" and
+    strips it; the guest never sees it. A login that fails for a cookie that
+    was not kept, or not sent, is then told in one line.
+
 0.4.0 — 2026-12-03
 
   Changed

@@ -12,7 +12,7 @@ import { ownPageFetch } from "./own-page.ts";
 export const HUB = "https://peershare.sandclaw.ai";
 
 /** The proxy's own version; each release has an entry in `CHANGELOG.txt`, next to this file. */
-export const PROXY_VERSION = "0.4.0";
+export const PROXY_VERSION = "0.4.1";
 
 declare const __PEERSHARE_PROXY_COMMIT__: string | undefined;
 /** The git commit it was built from (scripts/build-proxy.mjs); "dev" when run from source. */
@@ -130,6 +130,8 @@ export function withDecodedBodies(bridge: Bridge): Bridge {
 const GUEST_HEADER = "x-peershare-guest";
 const TARGET_HEADER = "x-peershare-target";
 const COOKIES_KEPT_HEADER = "x-peershare-cookies";
+/** What the jar did, by cookie NAME only: for the Sharer's list of requests; it never goes on to the Guest. */
+const COOKIES_NOTE_HEADER = "x-peershare-cookie-note";
 
 /** The Bridge with a cookie jar per Guest, or as it is when `on` is false. */
 export function withJars(on: boolean, bridge: Bridge, jars?: GuestJars): Bridge {
@@ -171,14 +173,30 @@ export function withCookieJars(bridge: Bridge, jars: GuestJars = new GuestJars()
     }
     const response = await bridge(outgoing);
     const cookies = response.headers.getSetCookie();
-    if (cookies.length === 0) return response;
-    for (const c of cookies) jar.store(url, c);
+    // What the jar did, by NAME only, for the Sharer's list of requests: a login that fails for a
+    // cookie that was not kept, or not sent, is then told in one line.
+    const names = (list: string[]) => list.map((n) => n.replace(/[^\w.\-%]/g, "")).join(",");
+    const sent = cookie == null ? [] : cookie.split(";").map((c) => c.split("=")[0]?.trim() ?? "");
+    const noted = cookies.map((c) => jar.store(url, c));
+    const summary = [
+      sent.length > 0 ? `sent ${names(sent)}` : "",
+      ...noted.map((n) => `${n.result} ${names([n.name])}`),
+    ]
+      .filter((s) => s !== "")
+      .join("; ");
+    if (summary === "" && cookies.length === 0) return response;
     const headers = new Headers(response.headers);
     headers.delete("set-cookie");
-    headers.set(COOKIES_KEPT_HEADER, "kept");
+    if (cookies.length > 0) headers.set(COOKIES_KEPT_HEADER, "kept");
+    if (summary !== "") headers.set(COOKIES_NOTE_HEADER, summary);
     const exposed = headers.get("access-control-expose-headers");
-    if (exposed != null)
-      headers.set("access-control-expose-headers", `${exposed}, ${COOKIES_KEPT_HEADER}`);
+    const more = [
+      cookies.length > 0 ? COOKIES_KEPT_HEADER : "",
+      summary !== "" ? COOKIES_NOTE_HEADER : "",
+    ]
+      .filter((h) => h !== "")
+      .join(", ");
+    if (exposed != null) headers.set("access-control-expose-headers", `${exposed}, ${more}`);
     const nullBody = [101, 204, 205, 304].includes(response.status);
     return new Response(nullBody ? null : response.body, {
       status: response.status,

@@ -62,12 +62,15 @@ export class CookieJar {
   private readonly cookies = new Map<string, Cookie>();
   private counter = 0;
 
-  /** Keeps what `setCookie` (a `Set-Cookie` value) says, for a response from `url`. */
-  store(url: URL, setCookie: string, now = Date.now()): void {
+  /**
+   * Keeps what `setCookie` (a `Set-Cookie` value) says, for a response from `url`. Says what it did,
+   * for the sharer's list of requests: the cookie's name and `kept`, `deleted`, or why it was refused.
+   */
+  store(url: URL, setCookie: string, now = Date.now()): { name: string; result: string } {
     const [pair = "", ...attributes] = setCookie.split(";");
     const at = pair.indexOf("=");
-    if (at <= 0) return;
     const name = pair.slice(0, at).trim();
+    if (at <= 0) return { name: pair.trim(), result: "refused: no name" };
     const value = pair.slice(at + 1).trim();
     const host = url.hostname.toLowerCase();
 
@@ -86,7 +89,7 @@ export class CookieJar {
         const ok =
           wanted === host ||
           (!IP.test(host) && wanted.includes(".") && host.endsWith(`.${wanted}`));
-        if (!ok) return;
+        if (!ok) return { name, result: `refused: Domain=${val}` };
         domain = wanted;
       } else if (key === "path" && val.startsWith("/")) path = val;
       else if (key === "secure") secure = true;
@@ -103,7 +106,7 @@ export class CookieJar {
     const key = `${name}\n${domain}\n${path}`;
     if (expires != null && expires <= now) {
       this.cookies.delete(key);
-      return;
+      return { name, result: "deleted" };
     }
     const previous = this.cookies.get(key);
     this.cookies.set(key, {
@@ -116,6 +119,7 @@ export class CookieJar {
       ...(expires != null ? { expires } : {}),
       created: previous?.created ?? this.counter++,
     });
+    return { name, result: "kept" };
   }
 
   /** The `Cookie` header for a request to `url`, or `undefined` when nothing applies. */
