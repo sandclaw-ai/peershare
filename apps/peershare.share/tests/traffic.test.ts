@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createTraffic, pathOnly } from "../src/public/traffic.js";
+import {
+  createTraffic,
+  describeBrowser,
+  kindOf,
+  OPEN_CAPACITY,
+  pathOnly,
+  shortType,
+  USUAL_CAPACITY,
+} from "../src/public/traffic.js";
 
 const e = (host: string, status: number, path = "/x") => ({
   service: "Shop",
@@ -51,5 +59,108 @@ describe("the traffic log", () => {
     expect(text).toContain("12:30:05 GET /realms/r/auth → 403 5 ms (no referrer)");
     expect(text).toContain("/ws → no answer");
     expect(text).not.toContain("/ok");
+  });
+});
+
+describe("where the list comes from", () => {
+  it("prints the browser, the proxy and the jar at the top, and cookies per request", () => {
+    const log = createTraffic(
+      10,
+      () => 0,
+      () => ({ browser: "Firefox 133 on macOS" }),
+    );
+    log.setInfo("proxy", "0.4.1 (abc1234)");
+    log.setInfo("cookie jar", "active");
+    log.record({
+      ...e("auth.x.localhost", 200, "/auth"),
+      cookies: "kept KC_RESTART; kept AUTH_SESSION_ID",
+    });
+    log.record({
+      ...e("auth.x.localhost", 400, "/login-actions/authenticate"),
+      method: "POST",
+      cookies: "sent AUTH_SESSION_ID",
+    });
+    const { text, info } = log.snapshot("Header");
+    expect(info).toEqual({
+      browser: "Firefox 133 on macOS",
+      proxy: "0.4.1 (abc1234)",
+      "cookie jar": "active",
+    });
+    expect(text.split("\n").slice(0, 4)).toEqual([
+      "Header",
+      "browser: Firefox 133 on macOS",
+      "proxy: 0.4.1 (abc1234)",
+      "cookie jar: active",
+    ]);
+    expect(text).toContain("[cookies: sent AUTH_SESSION_ID]");
+    expect(text).toContain("GET /auth → 200 [kept KC_RESTART; kept AUTH_SESSION_ID]");
+  });
+
+  it("names a browser from its client hints or its user-agent", () => {
+    expect(
+      describeBrowser({
+        userAgentData: {
+          brands: [
+            { brand: "Not A;Brand", version: "99" },
+            { brand: "Google Chrome", version: "131" },
+          ],
+          platform: "macOS",
+        },
+      }),
+    ).toBe("Google Chrome 131 on macOS");
+    expect(
+      describeBrowser({
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0",
+      }),
+    ).toBe("Firefox 133.0 on macOS");
+    expect(
+      describeBrowser({
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605 Version/17.2 Safari/605",
+      }),
+    ).toBe("Safari 17.2 on macOS");
+    expect(describeBrowser({})).toBe("unknown browser");
+  });
+});
+
+describe("what a request was for", () => {
+  it("is read from the answer's type first, then the file's ending, then what was accepted", () => {
+    const k = (input: Partial<Parameters<typeof kindOf>[0]>) =>
+      kindOf({ method: "GET", path: "/x", ...input });
+    expect(k({ contentType: "text/html; charset=utf-8" })).toBe("page");
+    expect(k({ contentType: "application/javascript" })).toBe("script");
+    expect(k({ contentType: "text/css" })).toBe("style");
+    expect(k({ contentType: "image/svg+xml" })).toBe("image");
+    expect(k({ contentType: "font/woff2" })).toBe("font");
+    expect(k({ contentType: "video/mp4" })).toBe("media");
+    expect(k({ contentType: "application/json" })).toBe("data");
+    expect(k({ path: "/a/logo.PNG" })).toBe("image");
+    expect(k({ path: "/app.mjs" })).toBe("script");
+    expect(k({ path: "/login", accept: "text/html,application/xhtml+xml" })).toBe("page");
+    expect(k({ path: "/blob" })).toBe("other");
+    expect(k({ method: "WS", path: "/live" })).toBe("socket");
+  });
+
+  it("shortens a content type for the list", () => {
+    expect(shortType("text/html; charset=utf-8")).toBe("html");
+    expect(shortType("image/svg+xml")).toBe("svg");
+    expect(shortType("application/x-www-form-urlencoded")).toBe("www-form-urlencoded");
+    expect(shortType("")).toBeUndefined();
+    expect(shortType(null)).toBeUndefined();
+  });
+});
+
+describe("how much is kept", () => {
+  it("keeps more while open and goes back to the usual, the newest staying", () => {
+    const log = createTraffic();
+    expect(log.snapshot().capacity).toBe(USUAL_CAPACITY);
+    log.setCapacity(OPEN_CAPACITY);
+    for (let i = 0; i < 1200; i++) log.record(e("h", 200, `/${i}`));
+    expect(log.snapshot().entries).toHaveLength(1200);
+    log.setCapacity(USUAL_CAPACITY);
+    const kept = log.snapshot().entries;
+    expect(kept).toHaveLength(USUAL_CAPACITY);
+    expect(kept.at(-1)?.path).toBe("/1199");
   });
 });

@@ -21,7 +21,7 @@ import { type DiagnosticsLog, noLog } from "../public/diagnostics.js";
 import type { UpstreamKind } from "../public/extension-points.js";
 import { refusesFraming } from "../public/framing.js";
 import { hostOrigins, splitHostPath } from "../public/hosts.js";
-import { createTraffic, pathOnly } from "../public/traffic.js";
+import { createTraffic, kindOf, pathOnly, shortType, type TrafficLog } from "../public/traffic.js";
 import {
   type HostCheck,
   type HostRequest,
@@ -42,7 +42,17 @@ export class SharerManager {
   /** Every operation waits for the stored state: nothing acts on an empty Sharer during a reload. */
   readonly ready: Promise<void>;
   /** What reached the apps, per host: read on a call to find where a page breaks. */
-  readonly traffic = createTraffic();
+  private readonly logs = new Map<string, TrafficLog>();
+
+  /** One Service's list of what reached its app: each share has its own, to tell them apart. */
+  traffic(serviceId: string): TrafficLog {
+    let log = this.logs.get(serviceId);
+    if (log == null) {
+      log = createTraffic();
+      this.logs.set(serviceId, log);
+    }
+    return log;
+  }
   /** What Guests ask the Sharer to also share, and the answers. */
   readonly requests: HostRequests;
 
@@ -277,6 +287,7 @@ export class SharerManager {
         isDefault,
         ...(draft.allowFraming === true ? { allowFraming: true } : {}),
         ...(draft.bookmarks?.length ? { bookmarks: draft.bookmarks } : {}),
+        ...(draft.launch != null && draft.launch !== "" ? { launch: draft.launch } : {}),
         ...(draft.extraTargets?.length ? { extraTargets: draft.extraTargets } : {}),
         ...(draft.patch === true ? { patch: true } : {}),
         ...(draft.stubServiceWorker === true ? { stubServiceWorker: true } : {}),
@@ -308,6 +319,10 @@ export class SharerManager {
             ...((draft.bookmarks ?? s.bookmarks)?.length
               ? { bookmarks: draft.bookmarks ?? s.bookmarks }
               : {}),
+            // An empty launch clears it; a caller that does not know the field keeps it.
+            ...((draft.launch ?? s.launch) != null && (draft.launch ?? s.launch) !== ""
+              ? { launch: draft.launch ?? s.launch }
+              : {}),
             ...((draft.extraTargets ?? s.extraTargets)?.length
               ? { extraTargets: draft.extraTargets ?? s.extraTargets }
               : {}),
@@ -337,6 +352,7 @@ export class SharerManager {
 
   async remove(id: string): Promise<void> {
     this.requests.dropService(id);
+    this.logs.delete(id);
     const removed = this.state.services.find((s) => s.id === id);
     const rest = this.state.services.filter((s) => s.id !== id);
     // There is always a Default while there is anything at all.
@@ -384,6 +400,7 @@ export class SharerManager {
           return {
             ...entry,
             ...(service?.bookmarks != null ? { bookmarks: service.bookmarks } : {}),
+            ...(service?.launch != null ? { launch: service.launch } : {}),
             // The house rules: how the Sharer intends the Service to be used. The Guest's side
             // applies them to the pages (`page-rewrite.ts`) as a courtesy, not because it must.
             ...(service != null && houseRulesOf(service) != null
@@ -418,13 +435,21 @@ export class SharerManager {
           const target = targets[index];
           if (target == null) throw new Error(`${s.name} has no host ${index}`);
           const host = URL.canParse(target) ? new URL(target).host : target;
-          const traffic = { service: s.name, host, method: "WS", path: pathOnly(rest), ms: 0 };
+          const traffic = {
+            service: s.name,
+            host,
+            method: "WS",
+            kind: "socket" as const,
+            path: pathOnly(rest),
+            ms: 0,
+          };
+          const log = this.traffic(s.id);
           try {
             const opened = kind.socket(target, rest, protocols, guest);
-            this.traffic.record({ ...traffic, status: 101, note: "websocket" });
+            log.record({ ...traffic, status: 101, note: "websocket" });
             return opened;
           } catch (error) {
-            this.traffic.record({
+            log.record({
               ...traffic,
               status: 0,
               note: error instanceof Error ? error.message : String(error),
@@ -471,6 +496,7 @@ export class SharerManager {
       // addresses of what it loads, the frame rules) is the Guest's side's work, with the settings
       // in the catalog (`page-rewrite.ts`). This side decides who may reach what, and nothing more.
       const started = Date.now();
+      const log = this.traffic(service.id);
       const entry = {
         service: service.name,
         host: URL.canParse(target) ? new URL(target).host : target,
@@ -481,11 +507,40 @@ export class SharerManager {
         const response = await this.upstreamOf({ ...service, target })(forward);
         // What the proxy's cookie jar did for this request, by cookie name: for this list only.
         const note = response.headers.get("x-peershare-cookie-note");
-        this.traffic.record({
+        // Which proxy answered, and whether its cookie jar has spoken: the two facts that a
+        // "the login loses its cookie" starts with.
+        log.setInfo(
+          "proxy",
+          response.headers.get("x-peershare-proxy") ??
+            "no version header (the extension, or a proxy older than 0.1.2)",
+        );
+        if (note != null) log.setInfo("cookie jar", "active: it reports cookies per request");
+        else if (!log.snapshot().info["cookie jar"])
+          log.setInfo(
+            "cookie jar",
+            "no cookie report seen yet (an older proxy, --no-cookie-jars, the extension, or no cookies so far)",
+          );
+        const contentType = response.headers.get("content-type");
+        const length = Number(response.headers.get("content-length"));
+        const moved = response.headers.get("location");
+        log.record({
           ...entry,
+          kind: kindOf({
+            method: request.method,
+            path,
+            contentType,
+            accept: request.headers.get("accept"),
+          }),
           status: response.status,
           ms: Date.now() - started,
-          ...(note != null ? { note: `cookies: ${note}` } : {}),
+          ...(Number.isFinite(length) && response.headers.has("content-length")
+            ? { size: length }
+            : {}),
+          ...(shortType(contentType) != null ? { type: shortType(contentType) as string } : {}),
+          ...(moved != null && response.status >= 300 && response.status < 400
+            ? { redirect: redirectTo(moved, target) }
+            : {}),
+          ...(note != null ? { cookies: note } : {}),
         });
         if (note == null) return response;
         const headers = new Headers(response.headers);
@@ -496,8 +551,9 @@ export class SharerManager {
           headers,
         });
       } catch (error) {
-        this.traffic.record({
+        log.record({
           ...entry,
+          kind: kindOf({ method: request.method, path, accept: request.headers.get("accept") }),
           status: 0,
           ms: Date.now() - started,
           note: error instanceof Error ? error.message : String(error),
@@ -536,6 +592,16 @@ export class SharerManager {
   private save(): Promise<void> {
     this.notify();
     return this.store.save(this.snapshot());
+  }
+}
+
+/** Where a redirect leads, for the list: host and path, no query (it may carry a code). */
+function redirectTo(location: string, base: string): string {
+  try {
+    const url = new URL(location, base);
+    return `${url.host}${url.pathname}`;
+  } catch {
+    return location.split("?")[0] ?? location;
   }
 }
 

@@ -114,7 +114,11 @@ export const ListSharedServices = required<void, SharedCatalogEntry[]>(
 export const CloseSession = required<void, GuestState>("peershare:close-session");
 
 /** What the Sharer's side handled, per host: for the list both sides read on a call. */
-export const GetTraffic = required<void, TrafficSnapshot>("peershare:get-traffic");
+export const GetTraffic = required<{ serviceId: string; open?: boolean }, TrafficSnapshot>(
+  "peershare:get-traffic",
+);
+/** Empties one Service's list of requests. */
+export const ClearTraffic = required<{ serviceId: string }, void>("peershare:clear-traffic");
 
 /** The page's diagnostics log as text (`DiagnosticsLog.text()`), for "Copy diagnostics". */
 export const GetDiagnostics = required<void, string>("peershare:get-diagnostics");

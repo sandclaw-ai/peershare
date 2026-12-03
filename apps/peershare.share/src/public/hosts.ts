@@ -51,3 +51,77 @@ export function requestedOrigin(text: string): string | undefined {
   const url = new URL(trimmed);
   return url.username === "" && url.password === "" ? url.origin : undefined;
 }
+
+/** Host and effective port of an origin, the scheme only filling in a default: `http://a` is `a:80`. */
+export function addressKey(origin: string): string {
+  if (!URL.canParse(origin)) return origin;
+  const url = new URL(origin);
+  const port = url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80";
+  return `${url.hostname.toLowerCase()}:${port}`;
+}
+
+/** What the address bar needs of a share to find which one answers an address. */
+export interface AddressableShare {
+  id: string;
+  /** The origins of the share's hosts, the first its own. */
+  origins?: string[];
+}
+
+/**
+ * Which share can answer a typed address, and the path to open in it. A full http(s) URL goes to
+ * the share that has its host (the same host and port, whatever the scheme says; a host that is
+ * not the share's first opens on its own session, `withHostPrefix`). A path, or anything that
+ * is not a full URL, belongs to `current`. `undefined`: no share has that host, or it is not an
+ * address (another scheme, or nothing).
+ */
+export function resolveAddress(
+  input: string,
+  shares: readonly AddressableShare[],
+  current?: string,
+): { serviceId: string; path: string } | undefined {
+  const text = input.trim();
+  if (text === "") return undefined;
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(text)?.[1]?.toLowerCase();
+  if (scheme == null) {
+    if (current == null) return undefined;
+    const path = pathOf(text);
+    return path == null ? undefined : { serviceId: current, path };
+  }
+  if (scheme !== "http" && scheme !== "https") return undefined;
+  if (!URL.canParse(text)) return undefined;
+  const url = new URL(text);
+  const wanted = addressKey(url.origin);
+  // The current share first: two shares of one app may list the same host.
+  const ordered = [...shares].sort((a, b) => Number(b.id === current) - Number(a.id === current));
+  for (const share of ordered) {
+    const at = (share.origins ?? []).findIndex((o) => o !== "" && addressKey(o) === wanted);
+    if (at < 0) continue;
+    const path = `${url.pathname.replace(/^\/+/, "/")}${url.search}${url.hash}`;
+    return { serviceId: share.id, path: withHostPrefix(at, path) };
+  }
+  // A Sharer whose catalog does not say its hosts (an older PeerShare): the open share takes it,
+  // as a pasted address always did, its host dropped.
+  const open = shares.find((s) => s.id === current);
+  if (open != null && (open.origins ?? []).length === 0)
+    return {
+      serviceId: open.id,
+      path: `${url.pathname.replace(/^\/+/, "/")}${url.search}${url.hash}`,
+    };
+  return undefined;
+}
+
+function pathOf(text: string): string | undefined {
+  try {
+    const url = new URL(`http://share.invalid/${text.replace(/^[/\\]+/, "")}`);
+    return `${url.pathname.replace(/^\/+/, "/")}${url.search}${url.hash}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The address bar's text for a page of a share: its full address when its origin is known. */
+export function addressOf(share: AddressableShare, path: string): string {
+  const { index, path: rest } = splitHostPath(path);
+  const origin = share.origins?.[index];
+  return origin != null && origin !== "" ? `${origin}${rest}` : rest;
+}

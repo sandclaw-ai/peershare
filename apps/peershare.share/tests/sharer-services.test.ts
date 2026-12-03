@@ -34,6 +34,29 @@ describe("M1 — Services", () => {
     ]);
   });
 
+  it("keeps the launch page, lists it in the catalog, keeps it through an edit that does not know it, and clears it", async () => {
+    const { call } = withPeerShare();
+    await call(AddService, {
+      name: "Shop",
+      kind: "bridged",
+      target: "http://localhost:5173",
+      launch: "/orders",
+    });
+    const launchOf = async () => (await call(GetSharer, undefined)).services[0]?.launch;
+    expect(await launchOf()).toBe("/orders");
+    // An edit from a caller that does not know the field keeps it; an empty one clears it.
+    await call(EditService, {
+      id: "shop",
+      draft: { name: "Shop", kind: "bridged", target: "http://localhost:5173" },
+    });
+    expect(await launchOf()).toBe("/orders");
+    await call(EditService, {
+      id: "shop",
+      draft: { name: "Shop", kind: "bridged", target: "http://localhost:5173", launch: "" },
+    });
+    expect(await launchOf()).toBeUndefined();
+  });
+
   it("refuses what v1 cannot share, an unknown kind, and a nameless Service", async () => {
     const { call } = withPeerShare();
 

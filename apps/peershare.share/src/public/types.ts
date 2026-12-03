@@ -18,6 +18,11 @@ export interface ServiceDraft {
   /** Pages the Sharer proposes to Guests. */
   bookmarks?: Bookmark[];
   /**
+   * The page a Guest lands on first (path, query and fragment from the Service's root), instead of
+   * its start page. Usually one of the Bookmarks; any path inside the Service will do.
+   */
+  launch?: string;
+  /**
    * More addresses of the same app, which it sends its pages to (a login host). Guests get one
    * origin for each, and redirects between them are followed; see `hosts.ts`.
    */
@@ -45,6 +50,8 @@ export interface SharedService {
   allowFraming?: boolean;
   /** See `ServiceDraft.bookmarks`. */
   bookmarks?: Bookmark[];
+  /** See `ServiceDraft.launch`. */
+  launch?: string;
   /** See `ServiceDraft.extraTargets`. */
   extraTargets?: string[];
   /** See `ServiceDraft.patch`. */

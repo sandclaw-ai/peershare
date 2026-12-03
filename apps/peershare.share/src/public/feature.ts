@@ -11,6 +11,7 @@ import {
   AddService,
   AllowHostRequest,
   CheckHostRequest,
+  ClearTraffic,
   CloseSession,
   DenyHostRequest,
   EditService,
@@ -47,6 +48,7 @@ import {
 import { type AddressSpace, addressSpaceOf, localNetworkPermission } from "./local-network.js";
 import type { MeshInit } from "./mesh.js";
 import { type AppRuntime, all, type Feature } from "./suite.js";
+import { OPEN_CAPACITY, USUAL_CAPACITY } from "./traffic.js";
 import type { LocalNetworkPermission, SharerStore } from "./types.js";
 
 export interface PeerShareInit {
@@ -193,8 +195,21 @@ export function peershare(init: PeerShareInit): Feature {
           on(({ id }) => sharer.requests.check(id)),
         ),
         handle(rt, GetDiagnostics, () => log.text()),
-        handle(rt, GetTraffic, () =>
-          sharer.traffic.snapshot("What the Sharer's side handled, per host"),
+        // Reading the list is also how it is told that someone looks: it keeps more (2000)
+        // while open, and goes back to the usual (500) when the reader says it closed.
+        handle(
+          rt,
+          GetTraffic,
+          on(({ serviceId, open }) => {
+            const list = sharer.traffic(serviceId);
+            list.setCapacity(open === false ? USUAL_CAPACITY : OPEN_CAPACITY);
+            return list.snapshot("What the Sharer's side handled for this share, per host");
+          }),
+        ),
+        handle(
+          rt,
+          ClearTraffic,
+          on(({ serviceId }) => sharer.traffic(serviceId).clear()),
         ),
         ...(sharing == null ? [] : meshCommands(rt, sharer, sharing)),
         ...(guest == null ? [] : guestCommands(rt, guest)),

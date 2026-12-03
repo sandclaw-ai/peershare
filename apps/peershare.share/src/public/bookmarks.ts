@@ -15,6 +15,8 @@ export interface Bookmark {
 /** A Service as a Guest's catalog lists it, with the Sharer's Bookmarks. */
 export type SharedCatalogEntry = CatalogEntry & {
   bookmarks?: Bookmark[];
+  /** The page a Guest lands on first (`ServiceDraft.launch`). */
+  launch?: string;
   /** The origins of the Service's hosts, the first its own. */
   origins?: string[];
   /**
