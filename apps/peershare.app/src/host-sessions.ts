@@ -61,3 +61,67 @@ export function followHosts(
     headers,
   });
 }
+
+/**
+ * The pairs to translate by: this Guest's session origin of each host, and the origin the app
+ * itself knows that host by. `roots` are the sessions' root URLs, `origins` the app's.
+ */
+export function originPairs(
+  roots: readonly (string | undefined)[],
+  origins: readonly string[],
+): [session: string, app: string][] {
+  const pairs: [string, string][] = [];
+  roots.forEach((root, index) => {
+    const app = origins[index];
+    if (root != null && app != null && app !== "") pairs.push([new URL(root).origin, app]);
+  });
+  return pairs;
+}
+
+/** `text` with each session origin, raw or percent-encoded, replaced by the app's own. */
+export function toAppOrigins(text: string, pairs: readonly [string, string][]): string {
+  let out = text;
+  for (const [session, app] of pairs) {
+    out = out.split(session).join(app);
+    out = out.split(encodeURIComponent(session)).join(encodeURIComponent(app));
+  }
+  return out;
+}
+
+/**
+ * `request` as the app should read it: where it names one of this Guest's session origins, in
+ * its query or in a form body, it names the app's own address instead.
+ *
+ * WHY. An app that builds an address from `location` (an OpenID Connect `redirect_uri`, an
+ * absolute link it sends to the server) puts the Guest's random session origin in it, and a login
+ * server checks it against the addresses it knows: the app's. The way back is already handled
+ * (`followHosts` turns the app's address in a redirect into the session's).
+ */
+export async function withAppOrigins(
+  request: Request,
+  pairs: readonly [string, string][],
+): Promise<Request> {
+  if (pairs.length === 0) return request;
+  const url = new URL(request.url);
+  const search = toAppOrigins(url.search, pairs);
+  const form = (request.headers.get("content-type") ?? "").includes(
+    "application/x-www-form-urlencoded",
+  );
+  const bodyless = request.method === "GET" || request.method === "HEAD";
+  if (search === url.search && (bodyless || !form)) return request;
+  const headers = new Headers(request.headers);
+  let body: BodyInit | null = null;
+  if (!bodyless) {
+    if (form) {
+      body = toAppOrigins(await request.text(), pairs);
+      headers.delete("content-length");
+    } else body = await request.arrayBuffer();
+  }
+  url.search = search;
+  return new Request(url, {
+    method: request.method,
+    headers,
+    body,
+    signal: request.signal,
+  });
+}

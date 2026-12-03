@@ -24,6 +24,7 @@ import {
   frameAncestorsFor,
   isShellPath,
   navigationAllowed,
+  referrerPolicyFor,
   withFrameAncestors,
 } from "./policy.js";
 
@@ -46,6 +47,8 @@ function refuseNavigation(): Response {
       "cache-control": "no-store",
       "content-security-policy": `frame-ancestors ${FRAME_ANCESTORS}`,
       "x-httpeers-session": "shell",
+      // PEERSHARE EDIT: what a network tab shows when this is the one that said no.
+      "x-peershare-refusal": "navigation-without-referrer",
     },
   });
 }
@@ -62,6 +65,20 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(refuseNavigation());
 });
 
+/** A page that sends no Referer even to itself would have its own links refused: see `referrerPolicyFor`. */
+function withReferrerPolicy(response: Response): Response {
+  const policy = referrerPolicyFor(response.headers.get("referrer-policy"));
+  if (policy == null) return response;
+  const headers = new Headers(response.headers);
+  headers.set("referrer-policy", policy);
+  const nullBody = [204, 205, 304].includes(response.status);
+  return new Response(nullBody ? null : response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 startRelayServiceWorker(self, {
   // A root mount claims every path, so the shell's own files must be reserved
   // from it or the session cannot bootstrap at all.
@@ -75,5 +92,7 @@ startRelayServiceWorker(self, {
   // A live app keeps its session; a second relay page cannot take it over.
   takeover: "first-wins",
   decorateResponse: (response, request) =>
-    withFrameAncestors(sessionErrorPage(response, request) ?? response, FRAME_ANCESTORS),
+    withReferrerPolicy(
+      withFrameAncestors(sessionErrorPage(response, request) ?? response, FRAME_ANCESTORS),
+    ),
 });

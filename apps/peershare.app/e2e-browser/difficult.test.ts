@@ -191,6 +191,11 @@ describe("the Difficult App, shared", () => {
     async function absoluteLink(next: Flags) {
       await useFlags(next);
       await observe(["abs-nav"]);
+      // With the patch the link already names the host's own page, before anyone clicks: so a
+      // middle-click or "copy link" is right too. Without it, it is the app's own address.
+      const href = (await shown.locator("#abs-link").getAttribute("href")) ?? "";
+      if (next.patch === (href === `${app.shopOrigin}/landing`))
+        mismatches.push(`abs-nav link [${JSON.stringify(next)}]: href is ${href}`);
       await shown.locator("#abs-link").click();
       // Outside the session the app's own address is not there for the Guest: no page at all.
       await shown
@@ -217,10 +222,41 @@ describe("the Difficult App, shared", () => {
         );
     }
 
+    /** Clicks a link, then submits a form, inside a page that sends no Referer: do they land? */
+    async function insideNoReferrer(label: string) {
+      for (const [what, action] of [
+        ["link", () => shown.locator("#rel-link").click()],
+        ["form", () => shown.locator("#rel-submit").click()],
+      ] as const) {
+        await observe(["no-referrer"]);
+        await action();
+        const landed = await shown
+          .getByText("landing page")
+          .waitFor({ timeout: 8_000 })
+          .then(
+            () => true,
+            () => false,
+          );
+        const detail = landed
+          ? ""
+          : ` (${await shown
+              .locator("body")
+              .innerText()
+              .catch(() => "")})`.slice(0, 120);
+        table.push(
+          `${label.padEnd(22)} ${what.padEnd(41)} want landed, got ${landed ? "landed" : "refused"}${detail}`,
+        );
+        if (!landed)
+          mismatches.push(`${label}: a ${what} inside a no-referrer page was refused${detail}`);
+      }
+    }
+
     // 1. What needs no flag, the proxy's rewrite of Origin, Referer and Sec-Fetch-Site among it.
     await check("plain", ["ws-own", "sse", "gzip", "range", "upload"], NONE);
     await check("looks like own page", ["origin-check", "referer-check", "sec-fetch-check"], NONE);
     // 2. A page that refuses to be framed, and the flag that lifts it.
+    await check("absolute assets", ["abs-assets"], NONE);
+    await insideNoReferrer("no-referrer page");
     await check("refuses framing", ["frame-deny"], NONE, 8_000);
     await absoluteLink(NONE);
     // 3. The login host.
@@ -228,9 +264,12 @@ describe("the Difficult App, shared", () => {
     await check("framing allowed", ["frame-deny", "ws-own"], { ...NONE, allowFraming: true });
     await check("login", ["login"], { ...NONE, extraHost: true });
     await check("calls to login host", ["fetch-other", "ws-other"], { ...NONE, extraHost: true });
+    await check("oidc redirect", ["oidc-redirect"], { ...NONE, extraHost: true });
     // 4. Everything, with the patch.
     const all: Flags = { extraHost: true, patch: true, allowFraming: true, stubWorker: false };
     await check("calls to login host", ["fetch-other", "ws-other"], all);
+    await check("absolute assets", ["abs-assets"], all);
+    await check("oidc redirect", ["oidc-redirect"], all);
     await check("strict CSP", ["csp-self", "fetch-other", "ws-other", "ws-own"], all);
     await absoluteLink(all);
     // 5. The app's own service worker, and the stand-in for it.

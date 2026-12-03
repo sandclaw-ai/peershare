@@ -129,6 +129,40 @@ import { u } from "../lib/url.ts";
     parent page.
   </p>
 
+  <h3 id="referrers">A page that sends no Referer</h3>
+  <p>
+    A session only serves a page load that comes from its own app, from another session of the same
+    service (a login host and the app), or from the guest's PeerShare page, and tells them apart by
+    the browser's <code>Referer</code>. Some pages (a Keycloak login page, for one) send
+    <code>Referrer-Policy: no-referrer</code>, which withholds it even for their own links, their
+    forms and the redirect back to the app, so those were refused. The session now changes such a
+    policy to <code>strict-origin-when-cross-origin</code>, the browser's own default, in the
+    page's header and markup (<code>meta</code>, <code>referrerpolicy</code>,
+    <code>rel="noreferrer"</code>). What this means:
+  </p>
+  <ul>
+    <li>
+      The page sends its <strong>full address only to its own origin</strong>, and to any other site
+      only the <strong>origin</strong> (the session's name): never the path or the query, which is
+      what a <code>no-referrer</code> policy protects (a login's <code>state</code> and
+      <code>session_code</code>). Nothing is sent from https to http.
+    </li>
+    <li>
+      <strong>Another site can learn a session's name</strong> from a Referer sent to it, as it
+      could from any page without a policy. A session's name is not a secret (see section 6): it
+      only names an origin, and that origin serves a page load only from its own app.
+    </li>
+    <li>
+      A foreign site that links or posts into a session still sends no Referer from <em>its</em>
+      page, or one that is neither the app's nor a sibling's, so it is still refused: the check that
+      keeps other sites out is unchanged.
+    </li>
+    <li>
+      The app can read the session's own address in <code>document.referrer</code> and
+      <code>Referer</code> for its own navigations. It already knows that address.
+    </li>
+  </ul>
+
   <h2 id="proxy">7. The local proxy only works for you, and only nearby</h2>
   <p>The <a href={u("/local-proxy")}>local proxy</a> is the one piece on your computer:</p>
   <ul>

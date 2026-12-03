@@ -15,6 +15,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import type { BridgeDiagnosis } from "../views/model.js";
 import { HELP_URL, HelpTip } from "./help-tip.js";
+import { Switch } from "./primitives.js";
 
 /**
  * Where the page stands with the local proxy (scenario S1), the small program that reaches
@@ -69,6 +70,9 @@ export interface ProxyCardProps {
   extensionVersion?: string;
   /** The version of the extension the download link gives (the site's build). */
   extensionLatest?: string;
+  /** With the extension installed: use the proxy instead. The extension sends no cookies. */
+  preferProxy?: boolean;
+  onPreferProxy?: (on: boolean) => void;
 }
 
 function CommandLine({ command }: { command: string }) {
@@ -227,6 +231,8 @@ export function ProxyCard({
   open,
   extensionVersion,
   extensionLatest,
+  preferProxy,
+  onPreferProxy,
 }: ProxyCardProps) {
   // Problems the settings fix open them; the Sharer can open them any time.
   const needsSettings = status === "bridge-not-running" || status === "token-rejected";
@@ -321,6 +327,23 @@ export function ProxyCard({
                 </>
               )}
           </p>
+          {extensionVersion != null && onPreferProxy != null && (
+            <Label className="mt-1 flex items-start gap-2 text-xs font-normal">
+              <Switch
+                aria-label="Use the proxy instead of the extension"
+                checked={preferProxy === true}
+                onCheckedChange={onPreferProxy}
+              />
+              <span className="grid gap-0.5">
+                <span className="font-medium">Use the proxy instead of the extension</span>
+                <span className="text-muted-foreground">
+                  The extension sends no cookies, and leaves the browser's headers as they are, so a
+                  site with a login (a Keycloak or OAuth page, say) needs the proxy: it keeps a
+                  cookie jar for each guest. Start it with the command in Settings.
+                </span>
+              </span>
+            </Label>
+          )}
         </div>
         <div className="flex shrink-0 gap-1">
           {canRetry && (

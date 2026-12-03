@@ -27,10 +27,13 @@ import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
 import { forgetInvitation, INVITATIONS_KEY, loadInvitations } from "./invitations.js";
 import {
+  loadPreferProxy,
   loadProxySettings,
+  PREFER_PROXY_KEY,
   KEY as PROXY_SETTINGS_KEY,
   proxySupported,
   type ProxySettings as Settings,
+  savePreferProxy,
   saveProxySettings,
 } from "./proxy-settings.js";
 
@@ -47,6 +50,11 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
   // The browser extension, once found: it stands in for the local proxy.
   const extension = useRef<ExtensionRelay | undefined>(undefined);
   const [extensionVersion, setExtensionVersion] = useState<string>();
+  // The extension sends no cookies and keeps the browser's headers: a site with a login needs the
+  // proxy. When both are there, the extension is used unless the Sharer says otherwise.
+  const [preferProxy, setPreferProxy] = useState(() => loadPreferProxy(window));
+  const preferred = useRef(preferProxy);
+  preferred.current = preferProxy;
   const latest = useRef(0);
   // The invitations this browser accepted: a receiver who opens the home page sees whom to go back to.
   const [accepted, setAccepted] = useState(() => loadInvitations(localStorage));
@@ -82,7 +90,7 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
     sharedAcrossTabs({
       log,
       store: idbSharerStore(),
-      extension: () => extension.current,
+      extension: () => (preferred.current ? undefined : extension.current),
       // Read per request; the first request through the proxy checks it.
       bridge: () => {
         if (!checked.current) void check();
@@ -114,6 +122,7 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
     const onStorage = (event: StorageEvent) => {
       // Accepted in another tab, or deleted there.
       if (event.key === INVITATIONS_KEY) setAccepted(loadInvitations(localStorage));
+      if (event.key === PREFER_PROXY_KEY) setPreferProxy(loadPreferProxy(window));
       if (event.key !== PROXY_SETTINGS_KEY) return;
       const next = loadProxySettings(window);
       current.current = next;
@@ -160,8 +169,17 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
         }
         proxy={
           <ProxyCard
-            status={extensionVersion != null ? "extension" : (diagnosis ?? "unchecked")}
+            status={
+              extensionVersion != null && !preferProxy ? "extension" : (diagnosis ?? "unchecked")
+            }
             extensionVersion={extensionVersion}
+            preferProxy={preferProxy}
+            onPreferProxy={(on) => {
+              savePreferProxy(window, on);
+              setPreferProxy(on);
+              // The proxy is used from now on: is it there?
+              if (on) void check();
+            }}
             extensionLatest={BUILD.extension}
             settings={settings}
             command={PROXY_COMMAND}

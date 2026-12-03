@@ -8,6 +8,7 @@
  */
 
 import { type GuestSocket, withHostPrefix } from "@statewalker/peershare.share";
+import { withOriginReferrers } from "./vendor/session-shell/policy.js";
 
 export interface SessionFrame {
   serviceId: string;
@@ -53,7 +54,7 @@ export function listenForSockets(
 /** Put the shim first in an HTML page, so it is in place before the page's own scripts. */
 export async function withSocketShim(response: Response): Promise<Response> {
   if (!(response.headers.get("content-type") ?? "").includes("text/html")) return response;
-  const html = await response.text();
+  const html = withOriginReferrers(await response.text());
   const shim = '<script src="/_shell/ws-shim.js"></script>';
   const patched = /<head[^>]*>/i.test(html)
     ? html.replace(/<head[^>]*>/i, (head) => head + shim)

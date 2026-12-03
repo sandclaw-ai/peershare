@@ -71,3 +71,22 @@ function originOf(url: string): string | null {
 export function proxySupported(userAgent: string): boolean {
   return !/^((?!chrome|chromium|android|crios|fxios|firefox).)*safari/i.test(userAgent);
 }
+
+/** Where "use the proxy even though the extension is there" is kept: the tabs of one browser share it. */
+export const PREFER_PROXY_KEY = "peershare:prefer-proxy";
+
+export function loadPreferProxy(win: Pick<Page, "localStorage">): boolean {
+  try {
+    return win.localStorage.getItem(PREFER_PROXY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function savePreferProxy(win: Pick<Page, "localStorage">, on: boolean): void {
+  try {
+    win.localStorage.setItem(PREFER_PROXY_KEY, on ? "1" : "0");
+  } catch {
+    // Storage off: for this visit only.
+  }
+}

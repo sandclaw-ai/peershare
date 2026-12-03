@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { followHosts, toHost } from "../src/host-sessions.ts";
-import { isSiblingSession, navigationAllowed } from "../src/vendor/session-shell/policy.ts";
+import {
+  followHosts,
+  originPairs,
+  toAppOrigins,
+  toHost,
+  withAppOrigins,
+} from "../src/host-sessions.ts";
+import {
+  isSiblingSession,
+  navigationAllowed,
+  referrerPolicyFor,
+  withOriginReferrers,
+} from "../src/vendor/session-shell/policy.ts";
 
 const ORIGINS = ["http://shop.x.localhost", "http://auth.x.localhost:8443"];
 const ROOTS = ["https://abc.s.sandclaw.ai/", "https://abc-h1.s.sandclaw.ai/"];
@@ -102,5 +113,93 @@ describe("sibling sessions", () => {
       true,
     );
     expect(isSiblingSession("http://abc.localhost:8081", "http://zzz.localhost:8081")).toBe(false);
+  });
+});
+
+describe("withAppOrigins", () => {
+  const pairs = originPairs(
+    ["https://abc.s.sandclaw.ai/", "https://abc-h1.s.sandclaw.ai/"],
+    ["http://shop.x.localhost", "http://auth.x.localhost:8443"],
+  );
+
+  it("pairs each session with the origin the app knows", () => {
+    expect(pairs).toEqual([
+      ["https://abc.s.sandclaw.ai", "http://shop.x.localhost"],
+      ["https://abc-h1.s.sandclaw.ai", "http://auth.x.localhost:8443"],
+    ]);
+    expect(originPairs([undefined, "https://a.s.x/"], ["http://a", ""])).toEqual([]);
+  });
+
+  it("puts the app's own address into an OpenID redirect_uri, as Keycloak knows it", async () => {
+    const redirect = encodeURIComponent("https://abc.s.sandclaw.ai/tenant/maps/auth/callback");
+    const request = new Request(
+      `https://abc-h1.s.sandclaw.ai/realms/r/auth?client_id=c&redirect_uri=${redirect}&state=s`,
+    );
+    const out = await withAppOrigins(request, pairs);
+    expect(new URL(out.url).searchParams.get("redirect_uri")).toBe(
+      "http://shop.x.localhost/tenant/maps/auth/callback",
+    );
+    expect(new URL(out.url).searchParams.get("state")).toBe("s");
+    expect(new URL(out.url).host).toBe("abc-h1.s.sandclaw.ai");
+  });
+
+  it("does the same in a form body, as the token request has it, and keeps the rest", async () => {
+    const body = `grant_type=authorization_code&code=1&redirect_uri=${encodeURIComponent("https://abc.s.sandclaw.ai/cb")}`;
+    const out = await withAppOrigins(
+      new Request("https://abc-h1.s.sandclaw.ai/token", {
+        method: "POST",
+        body,
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+      }),
+      pairs,
+    );
+    const form = new URLSearchParams(await out.text());
+    expect(form.get("redirect_uri")).toBe("http://shop.x.localhost/cb");
+    expect(form.get("code")).toBe("1");
+    expect(out.method).toBe("POST");
+  });
+
+  it("leaves a request that names no session origin, and a JSON body, exactly as it is", async () => {
+    const plain = new Request("https://abc.s.sandclaw.ai/a?x=1");
+    expect(await withAppOrigins(plain, pairs)).toBe(plain);
+    const json = new Request("https://abc.s.sandclaw.ai/api", {
+      method: "POST",
+      body: '{"u":"https://abc.s.sandclaw.ai"}',
+      headers: { "content-type": "application/json" },
+    });
+    expect(await withAppOrigins(json, pairs)).toBe(json);
+    expect(toAppOrigins("nothing here", pairs)).toBe("nothing here");
+  });
+});
+
+describe("a page that sends no Referer, even to itself", () => {
+  it("is given an origin-only referrer across origins: its own links are recognised, and a hop between the sessions of one service", () => {
+    expect(referrerPolicyFor("no-referrer")).toBe("strict-origin-when-cross-origin");
+    expect(referrerPolicyFor("origin, No-Referrer")).toBe(
+      "origin, strict-origin-when-cross-origin",
+    );
+    // Anything that sends the Referer to its own origin is left as it is.
+    for (const fine of [
+      "same-origin",
+      "strict-origin-when-cross-origin",
+      "no-referrer, origin",
+      "origin",
+    ])
+      expect(referrerPolicyFor(fine)).toBeNull();
+    expect(referrerPolicyFor(null)).toBeNull();
+  });
+
+  it("is given it in its markup too: a meta tag, a referrerpolicy attribute, rel=noreferrer", () => {
+    const html = `<meta name="referrer" content="no-referrer"><meta content='no-referrer' name='referrer'>
+<a href="/x" rel="noopener noreferrer">x</a><img src="/i" referrerpolicy="no-referrer"><a rel="external" href="/y">y</a>
+<meta name="description" content="no-referrer is mentioned here">`;
+    const out = withOriginReferrers(html);
+    expect(out).toContain('<meta name="referrer" content="strict-origin-when-cross-origin">');
+    expect(out).toContain("<meta content='strict-origin-when-cross-origin' name='referrer'>");
+    expect(out).toContain('<a href="/x" rel="noopener">x</a>');
+    expect(out).toContain('referrerpolicy="strict-origin-when-cross-origin"');
+    // What is not about the Referer stays.
+    expect(out).toContain('<a rel="external" href="/y">');
+    expect(out).toContain('content="no-referrer is mentioned here"');
   });
 });

@@ -295,3 +295,42 @@ export function withFrameAncestors(response: Response, sources: string): Respons
     headers,
   });
 }
+
+/**
+ * The `Referrer-Policy` a session's page should carry, or `null` if it is fine as sent.
+ *
+ * PEERSHARE EDIT. The worker refuses a navigation whose `Referer` it cannot read (see
+ * `navigationAllowed`): that is how it tells a link or form of the session's own page from a
+ * foreign site's, and a hop between the sessions of one Service (a login host and the app). A
+ * page that sends `Referrer-Policy: no-referrer` (Keycloak's login pages do) sends none, so its
+ * links, its forms and its redirect back to the app would all be refused.
+ *
+ * `strict-origin-when-cross-origin` (the browser's own default) sends the full address to the
+ * page's own origin, the ORIGIN ONLY to another origin, and nothing over a downgrade to http. What a
+ * `no-referrer` policy protects is the path and the query of the page (a login's `state`,
+ * `session_code`): those are never sent beyond the session. What is sent is the session's origin
+ * name. A foreign site's navigation into a session still carries no Referer from its own page, or
+ * one that is not an app's or a sibling's, and is still refused.
+ */
+export function referrerPolicyFor(value: string | null): string | null {
+  if (value == null) return null;
+  const tokens = value.split(",").map((t) => t.trim());
+  // The last recognised token is the one that counts.
+  return tokens[tokens.length - 1]?.toLowerCase() === "no-referrer"
+    ? [...tokens.slice(0, -1), "strict-origin-when-cross-origin"].join(", ")
+    : null;
+}
+
+/** The same, for the places an HTML page says it: a `<meta name="referrer">`, `referrerpolicy=`, `rel=noreferrer`. */
+export function withOriginReferrers(html: string): string {
+  return html
+    .replace(/<meta\b[^>]*\bname\s*=\s*["']?referrer["']?[^>]*>/gi, (tag) =>
+      tag.replace(/(\bcontent\s*=\s*["']?)no-referrer\b/i, "$1strict-origin-when-cross-origin"),
+    )
+    .replace(/(\breferrerpolicy\s*=\s*["']?)no-referrer\b/gi, "$1strict-origin-when-cross-origin")
+    .replace(/(<(?:a|area|form)\b[^>]*\brel\s*=\s*)(["'])([^"']*)\2/gi, (whole, head: string, quote: string, rel: string) =>
+      /\bnoreferrer\b/i.test(rel)
+        ? `${head}${quote}${rel.replace(/\bnoreferrer\b/gi, "").replace(/\s+/g, " ").trim()}${quote}`
+        : whole,
+    );
+}

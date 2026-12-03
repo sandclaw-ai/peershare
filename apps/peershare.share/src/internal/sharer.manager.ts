@@ -28,6 +28,7 @@ import type {
   SharerStore,
 } from "../public/types.js";
 import { PATCH_SCRIPT_PATH, STUB_SCRIPT_PATH, scriptTag, withScripts } from "./patch-injection.js";
+import { rewriteResponse } from "./rewrite-hosts.js";
 import { registersServiceWorker } from "./service-worker.js";
 
 export class SharerManager {
@@ -346,7 +347,13 @@ export class SharerManager {
             });
       const at = { ...service, target };
       const upstream = service.allowFraming === true ? this.framable(at) : this.upstreamOf(at);
-      const response = await upstream(forward);
+      const upstreamResponse = await upstream(forward);
+      // With the patch on, the app's own absolute addresses in what the page loads (stylesheets,
+      // images, fonts) become paths the Sharer can answer: see `rewrite-hosts.ts`.
+      const response =
+        service.patch === true
+          ? await rewriteResponse(upstreamResponse, hosts, index)
+          : upstreamResponse;
       return withScripts(response, [
         ...(service.stubServiceWorker === true ? [scriptTag(STUB_SCRIPT_PATH)] : []),
         ...(service.patch === true ? [scriptTag(PATCH_SCRIPT_PATH, { self: index, hosts })] : []),

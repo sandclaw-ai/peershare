@@ -16,6 +16,9 @@
  *     which a page finds from its own name (`<name>`, `<name>-h1`… in one zone).
  *
  * It runs after the WebSocket shim (`ws-shim.ts`), which handles sockets to this origin.
+ * Elements a script makes (a stylesheet link, an image) get their address changed as it is set;
+ * the app's CSS and HTML are rewritten on the Sharer's side (`rewrite-hosts.ts`).
+ *
  * What it cannot catch: a navigation the browser does not announce (a `<meta refresh>`), and
  * `location.href = …` in a browser without the Navigation API (Firefox): links, forms and the
  * server's own redirects still work there.
@@ -117,6 +120,45 @@ if (config != null && Array.isArray(config.hosts)) {
       Reflect.construct(target, [forSocket(url) ?? url, protocols], newTarget),
   });
 
+  // Elements a script makes (a theme that appends its stylesheet, an image): the address is changed
+  // as it is set, before the element is in the page. What the server sends in its HTML and CSS is
+  // done on the Sharer's side (`rewrite-hosts.ts`): it must be, to be before the browser asks.
+  const subresource: Record<string, string[]> = {
+    img: ["src"],
+    script: ["src"],
+    link: ["href"],
+    source: ["src"],
+    video: ["src", "poster"],
+    audio: ["src"],
+    track: ["src"],
+    embed: ["src"],
+  };
+  const wrapSetter = (proto: object, property: string) => {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, property);
+    if (descriptor?.set == null) return;
+    const set = descriptor.set;
+    Object.defineProperty(proto, property, {
+      ...descriptor,
+      set(this: unknown, value: string) {
+        set.call(this, forCall(String(value)) ?? value);
+      },
+    });
+  };
+  wrapSetter(HTMLImageElement.prototype, "src");
+  wrapSetter(HTMLScriptElement.prototype, "src");
+  wrapSetter(HTMLLinkElement.prototype, "href");
+  wrapSetter(HTMLSourceElement.prototype, "src");
+  wrapSetter(HTMLMediaElement.prototype, "src");
+  wrapSetter(HTMLVideoElement.prototype, "poster");
+  wrapSetter(HTMLTrackElement.prototype, "src");
+  wrapSetter(HTMLEmbedElement.prototype, "src");
+  const nativeSetAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (this: Element, name: string, value: string) {
+    const watched = subresource[this.localName];
+    const text = watched?.includes(name.toLowerCase()) ? (forCall(String(value)) ?? value) : value;
+    return nativeSetAttribute.call(this, name, text);
+  };
+
   const nativeOpen = window.open.bind(window);
   window.open = (url?: string | URL, ...rest: [string?, string?]) =>
     nativeOpen(url == null ? url : (forPage(url) ?? url), ...rest);
@@ -142,6 +184,42 @@ if (config != null && Array.isArray(config.hosts)) {
     },
     true,
   );
+
+  // The same, in the page's markup: a link or a form that names another of the app's hosts is
+  // set to that host's own page as it appears, so a middle-click, "open in a new tab", "copy link"
+  // and a script's `form.submit()` go there too, not only a click this script sees. (The server's
+  // text cannot be rewritten for this: a Guest's session origins are not known to the Sharer.)
+  const rewriteNavigation = (element: Element) => {
+    if (element instanceof HTMLAnchorElement || element instanceof HTMLAreaElement) {
+      const to = forPage(element.href);
+      if (to != null) element.href = to;
+    } else if (element instanceof HTMLFormElement) {
+      const to = forPage(element.action);
+      if (to != null) element.action = to;
+    }
+  };
+  const NAVIGATIONS = "a[href], area[href], form[action]";
+  const scan = (root: Element | Document) => {
+    if (root instanceof Element && root.matches(NAVIGATIONS)) rewriteNavigation(root);
+    for (const found of root.querySelectorAll(NAVIGATIONS)) rewriteNavigation(found);
+  };
+  new MutationObserver((changes) => {
+    for (const change of changes) {
+      if (change.type === "attributes") rewriteNavigation(change.target as Element);
+      else for (const node of change.addedNodes) if (node instanceof Element) scan(node);
+    }
+  }).observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["href", "action"],
+  });
+  document.addEventListener("DOMContentLoaded", () => scan(document), { once: true });
+  const nativeSubmit = HTMLFormElement.prototype.submit;
+  HTMLFormElement.prototype.submit = function (this: HTMLFormElement) {
+    rewriteNavigation(this);
+    return nativeSubmit.call(this);
+  };
 
   // `location.href = …`, `location.assign`, and whatever else navigates: announced here (Chromium).
   const navigation = (window as unknown as { navigation?: EventTarget }).navigation;

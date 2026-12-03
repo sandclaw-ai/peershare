@@ -46,6 +46,7 @@ import {
   type Warning,
 } from "../views/model.js";
 import { HELP_URL, HelpTip } from "./help-tip.js";
+import { PatchSwitch } from "./patch-switch.js";
 import {
   Alert,
   AlertDescription,
@@ -580,35 +581,10 @@ export function ServiceForm({
           onCheckedChange={(on) => setDraft({ ...draft, isDefault: on })}
         />
       </Label>
-      <Label
-        className={cn(
-          "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
-          draft.patch === true && "border-warning/50 bg-warning/5",
-        )}
-      >
-        <span className="grid gap-1.5">
-          <Badge className="bg-destructive w-fit text-white">ADVANCED</Badge>
-          <span className="text-sm font-medium">Fix links and live connections</span>
-          <span className="text-muted-foreground text-xs">
-            Adds a small script to the app's pages. It sends the app's requests, WebSockets, links,
-            forms and redirects that name this app's addresses to where guests can reach them.
-            Without it, only the server's own redirects are followed. You can switch it while
-            sharing; guests reload to get it.
-          </span>
-          <span className="text-muted-foreground text-xs">
-            <span className="text-foreground font-medium">Technical:</span> a{" "}
-            <code>&lt;script src="/_shell/url-patch.js"&gt;</code> is put first in each HTML page
-            you serve. It changes <code>fetch</code>, <code>XMLHttpRequest</code>,{" "}
-            <code>EventSource</code>, <code>WebSocket</code>, <code>window.open</code> and
-            navigations to the app's addresses. It runs with the page's own rights, so it is part of
-            the app for your guests.
-          </span>
-        </span>
-        <Switch
-          checked={draft.patch === true}
-          onCheckedChange={(on) => setDraft({ ...draft, patch: on })}
-        />
-      </Label>
+      <PatchSwitch
+        checked={draft.patch === true}
+        onChange={(on) => setDraft({ ...draft, patch: on })}
+      />
       <Label
         className={cn(
           "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",

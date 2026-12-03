@@ -21,7 +21,7 @@ import { GuestScreen, PeerShareProvider, usePeerShare } from "@statewalker/peers
 import { useEffect, useRef, useState } from "react";
 import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
-import { followHosts, toHost } from "./host-sessions.js";
+import { followHosts, originPairs, toHost, withAppOrigins } from "./host-sessions.js";
 import { loadInvitations, rememberInvitation } from "./invitations.js";
 import { listenForSockets, type SessionFrame, withSocketShim } from "./socket-channel.js";
 import { APP_SERVICE_KEY, openSession, randomSessionName } from "./vendor/session-shell/client.js";
@@ -154,7 +154,13 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                 handler: async (request: Request) =>
                   followHosts(
                     await withSocketShim(
-                      await guestFetch()(service.id, await toHost(request, index)),
+                      await guestFetch()(
+                        service.id,
+                        await toHost(
+                          await withAppOrigins(request, originPairs(roots, origins)),
+                          index,
+                        ),
+                      ),
                     ),
                     request.url,
                     index,
