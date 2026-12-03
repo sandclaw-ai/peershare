@@ -23,7 +23,12 @@ import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
 import { followHosts, originPairs, toHost, withAppOrigins } from "./host-sessions.js";
 import { loadInvitations, rememberInvitation } from "./invitations.js";
-import { listenForSockets, type SessionFrame, withSocketShim } from "./socket-channel.js";
+import {
+  listenForMissingHosts,
+  listenForSockets,
+  type SessionFrame,
+  withSocketShim,
+} from "./socket-channel.js";
 import { APP_SERVICE_KEY, openSession, randomSessionName } from "./vendor/session-shell/client.js";
 
 export function GuestApp({ config }: { config: PeerShareConfig }) {
@@ -60,6 +65,8 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
   const [sessions, setSessions] = useState<Record<string, { hosts: string; urls: string[] }>>({});
   // What `frameFor` has under way, and what it opened: it runs on every render.
   const opening = useRef(new Set<string>());
+  // Addresses each Service's page tried to reach and could not, for the Guest to ask about.
+  const [detected, setDetected] = useState<Record<string, string[]>>({});
   const opened = useRef(new Map<string, Array<{ close(): Promise<void> }>>());
 
   useEffect(() => {
@@ -102,7 +109,19 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
       }
       return byWindow;
     };
-    return listenForSockets(frames, () => slotValue<GuestSocket>(guestSocketSlot));
+    const stopSockets = listenForSockets(frames, () => slotValue<GuestSocket>(guestSocketSlot));
+    // A page that called a local address nobody shares: offered to the Guest to ask for.
+    const stopMissing = listenForMissingHosts(frames, (serviceId, origin) =>
+      setDetected((all) =>
+        all[serviceId]?.includes(origin)
+          ? all
+          : { ...all, [serviceId]: [...(all[serviceId] ?? []), origin] },
+      ),
+    );
+    return () => {
+      stopSockets();
+      stopMissing();
+    };
   }, [sessions]);
 
   function slotValue<T>(slot: import("@statewalker/shared-slots").SlotDeclaration<T>): T {
@@ -194,7 +213,7 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
   return (
     <PeerShareProvider rt={rt}>
       <RememberInvitation link={link} />
-      <GuestScreen link={link} sharerName={sharerName} frameFor={frameFor} />
+      <GuestScreen link={link} sharerName={sharerName} frameFor={frameFor} detected={detected} />
     </PeerShareProvider>
   );
 }

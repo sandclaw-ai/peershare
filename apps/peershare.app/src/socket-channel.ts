@@ -7,7 +7,7 @@
  * are accepted: `frames` maps each frame's window to its Service.
  */
 
-import { type GuestSocket, withHostPrefix } from "@statewalker/peershare.share";
+import { type GuestSocket, requestedOrigin, withHostPrefix } from "@statewalker/peershare.share";
 import { withOriginReferrers } from "./vendor/session-shell/policy.js";
 
 export interface SessionFrame {
@@ -46,6 +46,26 @@ export function listenForSockets(
       if (e.data?.close != null) socket.close(e.data.close.code, e.data.close.reason);
       else if (e.data?.send != null) socket.send(e.data.send);
     };
+  };
+  window.addEventListener("message", onMessage);
+  return () => window.removeEventListener("message", onMessage);
+}
+
+/**
+ * A session frame reports an address it could not reach (`ws-shim.ts`): only from the Viewer's
+ * own frames and their own origins, and only an `http(s)` origin; the name is the page's to claim,
+ * so it is shown to the Guest as a suggestion and asks nothing by itself.
+ */
+export function listenForMissingHosts(
+  frames: () => Map<MessageEventSource, SessionFrame>,
+  onMissing: (serviceId: string, origin: string) => void,
+): () => void {
+  const onMessage = (event: MessageEvent) => {
+    if (event.data?.peershare !== "missing-host") return;
+    const frame = event.source == null ? undefined : frames().get(event.source);
+    if (frame == null || frame.origin !== event.origin) return;
+    const origin = requestedOrigin(String(event.data.origin));
+    if (origin != null) onMissing(frame.serviceId, origin);
   };
   window.addEventListener("message", onMessage);
   return () => window.removeEventListener("message", onMessage);

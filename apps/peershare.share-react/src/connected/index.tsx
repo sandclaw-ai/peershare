@@ -5,8 +5,11 @@
 
 import {
   AddService,
+  AllowHostRequest,
   type AppRuntime,
+  CheckHostRequest,
   CloseSession,
+  DenyHostRequest,
   EditService,
   GetDiagnostics,
   Invite,
@@ -17,6 +20,7 @@ import {
   ProbeService,
   peershareModelSlot,
   RemoveService,
+  RequestHost,
   RevokeGuest,
   SetDefault,
   SetName,
@@ -36,6 +40,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { GuestLanding, type GuestStage, GuestViewer, type ViewerTab } from "../kit/guest.js";
+import { HostRequestsCard, type HostRequestView } from "../kit/host-requests.js";
 import { SharerPage } from "../kit/sharer-page.js";
 import type { Guest, Service } from "../views/model.js";
 
@@ -131,6 +136,25 @@ export function SharerScreen({ proxy, invitations, version }: SharerScreenProps 
     ...(g.endedAt != null ? { endedAt: new Date(g.endedAt) } : {}),
   }));
 
+  // Guests asking for more addresses: the Sharer decides, and the tab says so when it is not looked at.
+  const hostRequests: HostRequestView[] = snapshot.requests.map((r) => ({
+    id: r.id,
+    guestName: r.peerIds.map((p) => `Guest ${p.slice(-6)}`).join(" and "),
+    serviceName: r.serviceName,
+    target: r.target,
+    ...(r.check != null ? { check: r.check } : {}),
+    patchOn: services.find((s) => s.id === r.serviceId)?.patch === true,
+  }));
+  const asking = hostRequests.length;
+  useEffect(() => {
+    if (asking === 0) return;
+    const before = document.title;
+    document.title = `(${asking}) ${before}`;
+    return () => {
+      document.title = before;
+    };
+  }, [asking]);
+
   return (
     <SharerPage
       name={snapshot.sharer.name}
@@ -139,6 +163,16 @@ export function SharerScreen({ proxy, invitations, version }: SharerScreenProps 
       onSharingChange={(on) => void call(on ? StartSharing : StopSharing, undefined)}
       proxy={proxy}
       invitations={invitations}
+      hostRequests={
+        hostRequests.length === 0 ? undefined : (
+          <HostRequestsCard
+            requests={hostRequests}
+            onAllow={(id, patch) => void call(AllowHostRequest, { id, patch })}
+            onDeny={(id) => void call(DenyHostRequest, { id })}
+            onCheck={(id) => void call(CheckHostRequest, { id })}
+          />
+        )
+      }
       services={services.map(toView)}
       guests={guests}
       invite={
@@ -179,10 +213,12 @@ export interface GuestScreenProps {
    * when the Guest opened one.
    */
   frameFor?: (service: ViewerTab, path?: string) => { src?: string; srcDoc?: string };
+  /** Per service: the addresses its page tried to reach and could not (the page that hosts the frames sees them). */
+  detected?: Record<string, string[]>;
 }
 
 /** A Guest's page (scenarios G1–G4): the invite and its outcomes, then the Viewer. */
-export function GuestScreen({ link, sharerName, frameFor }: GuestScreenProps) {
+export function GuestScreen({ link, sharerName, frameFor, detected }: GuestScreenProps) {
   const { guest } = usePeerShare();
   const call = useCall();
   const [joining, setJoining] = useState(false);
@@ -284,6 +320,9 @@ export function GuestScreen({ link, sharerName, frameFor }: GuestScreenProps) {
       revoked={revoked}
       shareHref={shareHref}
       onSelect={setSelected}
+      detected={detected}
+      hostRequests={guest.hostRequests ?? []}
+      onAskHost={(serviceId, target) => void call(RequestHost, { serviceId, target })}
       onOpenAddress={(id, path) =>
         setOpened((all) => ({ ...all, [id]: { path, n: (all[id]?.n ?? 0) + 1 } }))
       }

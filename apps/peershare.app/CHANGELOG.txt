@@ -6,6 +6,66 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.13.0 — 2026-12-03 — A guest can ask for another address
+
+  Added
+  - A guest whose page needs an address the sharer did not share (a backend
+    on another port, a login host) is offered to ask for it: the page
+    notices a failed call to a local-looking address, or the guest types
+    one. The sharer's page shows the request, with who asks, for which
+    service and the exact address, and "Check what's there" (the only time
+    it is contacted). Allowed, the address becomes one of the service's
+    other addresses for every guest, as if the sharer had listed it, and
+    stays with the service. The request carries the full "Fix links and
+    live connections" switch and its words: the sharer's own decision. A
+    guest can have three requests open and is muted after three declines.
+    The help's "Why it is safe", section 12, lists what it costs.
+
+  Fixed
+  - A link or a form inside a page that sends Referrer-Policy: no-referrer
+    (Keycloak's login pages do) was refused with "Open this session from its
+    app": the session tells its own navigations from a foreign site's, and a
+    hop between the sessions of one service (the login host and the app), by
+    the Referer, and such a page sends none even to itself. A no-referrer
+    policy is now made strict-origin-when-cross-origin, in the header and in
+    the markup: the full address only to the page's own origin, only the
+    origin (never the path or the query) to any other. A foreign site is
+    refused as before. The help's "Why it is safe" says what it means.
+  - A session's own refusal now says so: the header x-peershare-refusal.
+  - The help's troubleshooting lists who can say 403, and how to tell them
+    apart; login-diagnosis.test.ts runs one login through each route.
+
+  Changed
+  - Links and forms that name another of the app's hosts are also set in
+    the page as they appear, not only when clicked: a middle-click, "open
+    in a new tab", "copy link" and a script's form.submit() go to that
+    host's own page.
+  - The service list a guest gets always names each service's origins,
+    the first its own.
+
+0.12.0 — 2026-12-02 — Logins through a login server (Keycloak and the like)
+
+  Fixed
+  - A login that builds its redirect_uri from the page's address (OpenID
+    Connect libraries do) was refused by the login server with 400: the
+    page's address is the guest's session origin, which the server does not
+    know. In a request's query and in a form body (the token request) the
+    guest's page now puts the app's own address where it names a session
+    origin, and the redirect back already went the other way.
+  - A page's stylesheets, images and fonts at the app's own absolute address
+    (a login theme that loads the shop's brand from http://shop.x.localhost)
+    were refused or blocked as mixed content. With "Fix links and live
+    connections" on, the Sharer's side rewrites them in the app's HTML and
+    CSS (src, srcset, url(), @import) to paths it can answer, and the page
+    changes the address of elements a script makes (a link, an image) as it
+    is set. Links and forms are left to the page's script, as before.
+
+  Added
+  - "Use the proxy instead of the extension" on the Local proxy card, when
+    the extension is installed. The extension sends no cookies and keeps
+    the browser's headers, so a site with a login needs the proxy.
+  - The Difficult App: abs-assets and oidc-redirect.
+
 0.11.0 — 2026-12-02 — The invitations you accepted
 
   Added

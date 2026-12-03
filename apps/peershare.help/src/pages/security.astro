@@ -447,6 +447,54 @@ import { u } from "../lib/url.ts";
     </li>
   </ul>
 
+  <h2 id="asking">12. A guest asking you to share one more address</h2>
+  <p>
+    A shared page sometimes needs something you did not share: a backend on another port, a login
+    host. In the guest's browser those names mean the guest's own computer, so the call fails. The
+    guest's page notices a failed call to a local-looking address and offers to <strong>ask
+    you</strong> to share it (the guest can also type an address). You see the request on your
+    page, with who asks, for which service and the exact address, and you decide.
+  </p>
+  <ul>
+    <li>
+      <strong>Nothing is shared by asking.</strong> Only you can allow it, every time. There is
+      no automatic approval.
+    </li>
+    <li>
+      <strong>Nothing is contacted until you say so.</strong> The address is not tried when the
+      request arrives. <em>Check what's there</em> makes one request to its <code>/</code>, from
+      your computer, on your click, and shows you the answer (a status and a page title). The guest
+      is never told what an address answers, only "waiting", "shared" or "declined", so a request
+      is no way to look around your network.
+    </li>
+    <li>
+      <strong>The proxy's rules apply as always.</strong> Only this computer, your local network
+      and <code>*.localhost</code> names; a public address is refused before it reaches you.
+    </li>
+    <li>
+      <strong>Allowing is for everyone you invited to that service.</strong> The address becomes
+      one of the service's other addresses, as if you had listed it, and it stays until you remove
+      it from the service. Every guest of that service can reach it through your computer, not only
+      the one who asked. Allow what you would show all of them.
+    </li>
+    <li>
+      <strong>The URL patch is your separate decision.</strong> Calls, WebSockets and a page's
+      assets to the new address only work with "Fix links and live connections" on, so the request
+      shows that switch with its full explanation, off unless the service has it on. Allowing with
+      it off still adds the address: redirects to it are followed, and nothing else.
+    </li>
+    <li>
+      <strong>It costs you attention, so it is limited.</strong> A guest can have three requests
+      open at once, the same address asked by several guests is one card, and a guest you decline
+      three times can ask no more until they reload their page.
+    </li>
+    <li>
+      <strong>The address is the guest's claim.</strong> A page can name any local address, so
+      what the guest's page <em>detected</em> is a suggestion, not proof the app needs it. Read the
+      address before you allow it. Your tab's title shows <em>(1)</em> while a request waits.
+    </li>
+  </ul>
+
   <h2 id="limits">What PeerShare does not protect against</h2>
   <div class="callout warn">
     <p>

@@ -1,4 +1,4 @@
-import { addressPath, type Bookmark } from "@statewalker/peershare.share";
+import { addressPath, type Bookmark, type GuestHostRequest } from "@statewalker/peershare.share";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,6 +36,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { DiagnosticsButton } from "./diagnostics.js";
 import { HelpTip } from "./help-tip.js";
+import { MissingHosts } from "./missing-hosts.js";
 import { Alert, AlertDescription } from "./primitives.js";
 import {
   BrandMark,
@@ -329,6 +330,12 @@ export interface GuestViewerProps {
   renderService?: (service: ViewerTab) => ReactNode;
   /** Open a page of a service: a pasted address or a Bookmark. Without it, no address bar. */
   onOpenAddress?: (serviceId: string, path: string) => void;
+  /** Per service: the addresses its page tried to reach and could not, not shared. */
+  detected?: Record<string, string[]>;
+  /** What this Guest asked the Sharer to also share, and the answers. */
+  hostRequests?: GuestHostRequest[];
+  /** `RequestHost`: ask the Sharer to also share an address of a service. */
+  onAskHost?: (serviceId: string, target: string) => void;
   /** PeerShare's sharing page, for a Guest to share their own services (`/` by default). */
   shareHref?: string;
 }
@@ -363,6 +370,9 @@ export function GuestViewer({
   onCloseSession,
   renderService = () => null,
   onOpenAddress,
+  detected,
+  hostRequests = [],
+  onAskHost,
   shareHref,
 }: GuestViewerProps) {
   const service = services.find((s) => s.id === selected) ?? services[0];
@@ -394,6 +404,16 @@ export function GuestViewer({
             key={service.id}
             bookmarks={service.bookmarks ?? []}
             onOpen={(path) => onOpenAddress(service.id, path)}
+          />
+        )}
+        {onAskHost != null && (
+          <MissingHosts
+            key={`missing ${service.id}`}
+            sharerName={sharerName}
+            detected={detected?.[service.id] ?? []}
+            requests={hostRequests.filter((r) => r.serviceId === service.id)}
+            shared={service.origins ?? []}
+            onAsk={(target) => onAskHost(service.id, target)}
           />
         )}
         {renderService(service)}

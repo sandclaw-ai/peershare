@@ -110,7 +110,11 @@ class PeerShareSocket extends EventTarget {
 function PeerShareWebSocket(url: string | URL, protocols?: string | string[]) {
   const target = new URL(url, location.href);
   // Only the session's own host is the Service; anything else stays native.
-  if (target.host !== location.host) return new Native(target, protocols);
+  if (target.host !== location.host) {
+    const socket = new Native(target, protocols);
+    socket.addEventListener("error", () => report(target));
+    return socket;
+  }
   return new PeerShareSocket(target, protocols);
 }
 PeerShareWebSocket.prototype = PeerShareSocket.prototype;
@@ -122,3 +126,82 @@ Object.assign(PeerShareWebSocket, {
   peershare: true,
 });
 (window as unknown as { WebSocket: unknown }).WebSocket = PeerShareWebSocket;
+
+// ——— Addresses the page cannot reach ———
+//
+// A page that calls a backend or a login host the Sharer does not share fails in the Guest's
+// browser, where such a name means the Guest's own computer. This does not change a call: it
+// tells the Guest's PeerShare page about one that FAILED and names a local-looking address, once
+// for each address, so that the Guest can ask the Sharer to share it (`host-requests.ts`).
+
+const reported = new Set<string>();
+
+/** Names that mean "this computer or a local network": what the Bridge could reach. */
+function looksLocal(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "::1")
+    return true;
+  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
+  if (m == null) return false;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return (
+    a === 127 ||
+    a === 10 ||
+    (a === 192 && b === 168) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+function report(url: string | URL): void {
+  let target: URL;
+  try {
+    target = new URL(String(url), location.href);
+  } catch {
+    return;
+  }
+  const scheme =
+    target.protocol === "ws:" ? "http:" : target.protocol === "wss:" ? "https:" : target.protocol;
+  if (scheme !== "http:" && scheme !== "https:") return;
+  const origin = `${scheme}//${target.host}`;
+  if (target.host === location.host || reported.has(origin) || !looksLocal(target.hostname)) return;
+  reported.add(origin);
+  window.parent.postMessage({ peershare: "missing-host", origin }, "*");
+}
+
+const nativeFetch = window.fetch;
+window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+  const result = nativeFetch.call(this, input, init);
+  const url = typeof input === "string" || input instanceof URL ? input : input.url;
+  result.catch(() => report(url));
+  return result;
+};
+
+const nativeOpen = XMLHttpRequest.prototype.open;
+XMLHttpRequest.prototype.open = function (
+  this: XMLHttpRequest,
+  method: string,
+  url: string | URL,
+  ...rest: unknown[]
+) {
+  this.addEventListener("error", () => report(url));
+  return (nativeOpen as (...args: unknown[]) => void).call(this, method, url, ...rest);
+} as typeof nativeOpen;
+
+if (window.EventSource != null) {
+  window.EventSource = new Proxy(window.EventSource, {
+    construct(target, [url, init], newTarget) {
+      const source = Reflect.construct(target, [url, init], newTarget) as EventSource;
+      source.addEventListener("error", () => {
+        // A stream that ended is not a missing host: only one that never opened.
+        if (
+          source.readyState === EventSource.CONNECTING ||
+          source.readyState === EventSource.CLOSED
+        )
+          report(url);
+      });
+      return source;
+    },
+  });
+}

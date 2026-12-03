@@ -51,6 +51,8 @@ export interface SharerPageProps {
   proxy?: ReactNode;
   /** The invitations this browser accepted (`AcceptedInvitations`), shown above everything else. */
   invitations?: ReactNode;
+  /** Guests asking for more addresses to be shared (`HostRequestsCard`), above everything. */
+  hostRequests?: ReactNode;
   services: Service[];
   guests: Guest[];
   /** The last Invite made, shown while `inviteOpen`. */
@@ -142,6 +144,7 @@ export function SharerPage(props: SharerPageProps) {
 
       <main className="mx-auto grid max-w-5xl gap-6 px-4 py-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section className="grid content-start gap-4">
+          {props.hostRequests}
           {props.invitations}
           {proxy}
           {!sharing && (
