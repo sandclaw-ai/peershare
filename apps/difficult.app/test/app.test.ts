@@ -101,3 +101,50 @@ describe("Difficult App", () => {
     app.setFeatures([]);
   });
 });
+
+describe("the backend host", () => {
+  it("answers on its own port, as a host the shop has not been told about", async () => {
+    const at = app.apiOrigin.replace("api.difficult.localhost", "127.0.0.1");
+    expect(await (await fetch(`${at}/api/data`)).json()).toEqual({ backend: "api" });
+    expect(app.apiOrigin).toMatch(/^http:\/\/api\.difficult\.localhost:\d+$/);
+  });
+});
+
+describe("the Keycloak-like login", () => {
+  const at = () => app.authOrigin.replace("auth.difficult.localhost", "127.0.0.1");
+  const home = "/realms/r/backstart-brand/home";
+
+  it("sends the cookie and no Referer policy, and says no for a labelled reason each time", async () => {
+    const page = await fetch(`${at()}/realms/r/protocol/openid-connect/auth`);
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(page.headers.get("set-cookie")).toContain("AUTH_SESSION_ID=s1");
+
+    const ask = async (headers: Record<string, string>) => {
+      const r = await fetch(`${at()}${home}`, { headers });
+      return { status: r.status, body: await r.text() };
+    };
+    const cookie = { cookie: "AUTH_SESSION_ID=s1" };
+    expect((await ask({})).body).toContain("reason=cookie-missing");
+    expect((await ask({ ...cookie })).status).toBe(200);
+    expect((await ask({ ...cookie, origin: "http://localhost:1" })).body).toContain(
+      "reason=origin-foreign",
+    );
+    expect((await ask({ ...cookie, referer: "http://localhost:1/" })).body).toContain(
+      "reason=referer-foreign",
+    );
+    expect((await ask({ ...cookie, "sec-fetch-site": "cross-site" })).body).toContain(
+      "reason=sec-fetch-cross-site",
+    );
+    // Its own origin, as a page of its own would send: let through.
+    expect(
+      (
+        await ask({
+          ...cookie,
+          origin: app.authOrigin,
+          referer: `${app.authOrigin}/`,
+          "sec-fetch-site": "same-origin",
+        })
+      ).status,
+    ).toBe(200);
+  });
+});

@@ -132,6 +132,52 @@ const checks = {
     const reply = await Promise.race([answer, timeout(3000, "the worker's answer")]);
     return String(reply);
   },
+  "api-host": async () => {
+    const data = await (await fetch(`${cfg.apiOrigin}/api/data`)).json();
+    if (data.backend !== "api") throw new Error(`not the backend: ${JSON.stringify(data)}`);
+    const answer = await pingSocket(`${cfg.apiOrigin.replace(/^http/, "ws")}/live`);
+    return `backend answered, socket ${answer}`;
+  },
+  "no-referrer": async () => {
+    // Only arranged here: the test clicks the link and submits the form, then looks where it landed.
+    if (!document.getElementById("rel-link")) throw new Error("no link");
+    return "link and form ready";
+  },
+  "abs-assets": async () => {
+    // The image from the HTML, the stylesheet (and its @import) from the HTML, and one made here.
+    const img = document.getElementById("abs-img");
+    if (img != null) {
+      if (!img.complete)
+        await new Promise((r) => {
+          img.onload = r;
+          img.onerror = r;
+        });
+      if (img.naturalWidth === 0) throw new Error("the image did not load");
+    }
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = `${cfg.shopOrigin}/assets/dynamic.css`;
+    const loaded = new Promise((resolve, reject) => {
+      link.onload = resolve;
+      link.onerror = () => reject(new Error("the stylesheet made by a script did not load"));
+    });
+    document.head.append(link);
+    await loaded;
+    const imported = getComputedStyle(document.documentElement).getPropertyValue("--ok").trim();
+    if (imported !== "1") throw new Error("the @import of a stylesheet did not load");
+    return "image, stylesheet, @import and a script-made link";
+  },
+  "oidc-redirect": async () => {
+    // The login server knows one redirect address for this client: the app's own. The page builds
+    // it from where it is, as OpenID Connect libraries do.
+    if (!new URLSearchParams(location.search).has("code")) {
+      location.assign(
+        `${cfg.authOrigin}/oidc/auth?redirect_uri=${encodeURIComponent(`${location.origin}/oidc/cb`)}`,
+      );
+      await new Promise(() => {});
+    }
+    return `code received at ${location.pathname}`;
+  },
   "abs-nav": async () => {
     // Only arranged here: the test clicks the link, then looks at where it landed.
     if (!document.getElementById("abs-link")) throw new Error("no link");

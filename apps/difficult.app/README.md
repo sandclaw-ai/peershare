@@ -5,12 +5,13 @@ test for what can be shared with a Guest, and with which of the Sharer's flags. 
 that makes a site awkward to put behind another address is here, and each can be switched on and
 off while the app runs.
 
-Two hosts, both on `127.0.0.1` (`*.localhost` names resolve to the loopback):
+Three hosts (the third is a backend), all on `127.0.0.1` (`*.localhost` names resolve to the loopback):
 
 | Host | What |
 |---|---|
 | `shop.difficult.localhost:<port>` | the app: its page, its API, its WebSocket |
 | `auth.difficult.localhost:<port>` | its login host: another address of the same app |
+| `api.difficult.localhost:<port>` | a backend the Sharer may not have shared |
 
 ## The features
 
@@ -26,6 +27,11 @@ Two hosts, both on `127.0.0.1` (`*.localhost` names resolve to the loopback):
 | `fetch-other` | the page calls the login host with `fetch` and cookies | other address + *Fix links and live connections* |
 | `ws-other` | a WebSocket to the login host | other address + *Fix links and live connections* |
 | `csp-self` | a strict CSP: everything from `'self'` | – (use with `fetch-other`: the fix makes the call same-origin) |
+| `keycloak-like` | a login page that says no for several labelled reasons: cookie, `Origin`, `Referer`, `Sec-Fetch-Site` | other address + *Fix links and live connections* (in `login-diagnosis.test.ts`, run through each route) |
+| `no-referrer` | a page that sends `Referrer-Policy: no-referrer` (Keycloak does), with a link and a form inside it | – |
+| `abs-assets` | stylesheets, images and fonts at the app's own absolute address: in its HTML, in its CSS (`@import`, `url()`), and made by a script | *Fix links and live connections* |
+| `oidc-redirect` | a login that builds its `redirect_uri` from `location`, which the login server checks | other address + *Fix links and live connections* |
+| `api-host` | a backend on a third host that was not shared: the Guest asks the Sharer for it | other address + *Fix links and live connections* (in `requests.test.ts`, the Sharer allows a Guest's request) |
 | `abs-nav` | links and `location` changes to the app's own absolute address | *Fix links and live connections* |
 | `origin-check` | refuses a POST whose `Origin` is not its own (the CSRF check) | – (the proxy rewrites `Origin`) |
 | `referer-check` | refuses a request whose `Referer` is not its own page | – (the proxy rewrites it) |

@@ -32,6 +32,7 @@ const app = await startDifficultApp({
 console.log(`Difficult App
   shop   ${app.shopOrigin}     share this address
   auth   ${app.authOrigin}     list it under "Other addresses of this app"
+  api    ${app.apiOrigin}     a backend: leave it out, and ask for it as a Guest (feature api-host)
   admin  ${app.shopOrigin}/__difficult   switch features on and off
 
 features on: ${app.features().join(", ") || "none"}

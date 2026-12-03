@@ -83,6 +83,33 @@ export const FEATURES = {
     why: "The socket names the login host: on a Guest's computer, not the app's.",
     needs: { extraHost: true, patch: true },
   },
+  "api-host": {
+    title: "A backend on a third host that the Sharer has not shared (until a Guest asks)",
+    why: "The page calls it, and it is nowhere for the Guest: the Guest asks the Sharer to share it.",
+    needs: { extraHost: true, patch: true },
+  },
+  "keycloak-like": {
+    title:
+      "A login page that says no for several different reasons, each labelled (cookie, Origin, Referer, Sec-Fetch-Site)",
+    why: "Any of those gates can answer 403: which one it was tells which part of the route fails (the diagnosis in login-diagnosis.test.ts).",
+    needs: { extraHost: true, patch: true },
+  },
+  "no-referrer": {
+    title:
+      "Pages that send Referrer-Policy: no-referrer (Keycloak does), with links and forms inside them",
+    why: "A click or a submit inside such a page is a navigation with no Referer, and the session worker refuses navigations it cannot tell came from its own app.",
+    needs: {},
+  },
+  "abs-assets": {
+    title: "Stylesheets, images and fonts at the app's own absolute address (HTML, CSS and script)",
+    why: "The browser asks the Guest's own computer for them (refused), or blocks them as mixed content.",
+    needs: { patch: true },
+  },
+  "oidc-redirect": {
+    title: "Login that builds its redirect_uri from location (OpenID Connect)",
+    why: "The page's address is the Guest's session origin, which the login server does not know.",
+    needs: { extraHost: true, patch: true },
+  },
   "abs-nav": {
     title: "Links and location changes to the app's own absolute address",
     why: "An absolute address leaves the Guest's session for their own computer.",

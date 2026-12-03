@@ -22,6 +22,10 @@ import { FEATURE_NAMES, FEATURES, type FeatureName, isFeature } from "./features
 
 export const SHOP_HOSTNAME = "shop.difficult.localhost";
 export const AUTH_HOSTNAME = "auth.difficult.localhost";
+/** A backend the Sharer may not have shared: what a Guest asks for. */
+export const API_HOSTNAME = "api.difficult.localhost";
+/** Where the Keycloak-like login lives on the login host: `/realms/<realm>`. */
+const KC_BASE = "/realms/r";
 /** The cookie domain both hosts share. */
 const COOKIE_DOMAIN = "difficult.localhost";
 
@@ -33,6 +37,7 @@ export interface DifficultAppOptions {
   /** 0 picks a free port. */
   shopPort?: number;
   authPort?: number;
+  apiPort?: number;
 }
 
 export interface DifficultApp {
@@ -40,6 +45,8 @@ export interface DifficultApp {
   shopOrigin: string;
   /** `http://auth.difficult.localhost:<port>` */
   authOrigin: string;
+  /** `http://api.difficult.localhost:<port>` */
+  apiOrigin: string;
   features(): FeatureName[];
   setFeatures(features: Iterable<FeatureName>): void;
   /** The path of every request the shop got, for tests that ask what reached it. */
@@ -68,8 +75,10 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
   const seen: string[] = [];
   let shopPort = 0;
   let authPort = 0;
+  let apiPort = 0;
   const shopOrigin = () => `http://${SHOP_HOSTNAME}:${shopPort}`;
   const authOrigin = () => `http://${AUTH_HOSTNAME}:${authPort}`;
+  const apiOrigin = () => `http://${API_HOSTNAME}:${apiPort}`;
 
   /** The headers the app puts on every page and answer, the strict ones among them. */
   const headers = (extra: Record<string, string> = {}): Record<string, string> => {
@@ -79,6 +88,8 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
       out["x-frame-options"] = "DENY";
       policy.push("frame-ancestors 'none'");
     }
+    // Keycloak and many login pages: nothing is sent as Referer, not even to the same origin.
+    if (has("no-referrer")) out["referrer-policy"] = "no-referrer";
     if (has("csp-self")) {
       policy.push(
         "default-src 'self'",
@@ -102,18 +113,20 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
   const json = (res: ServerResponse, value: unknown, extra: Record<string, string> = {}) =>
     send(res, 200, JSON.stringify(value), "application/json", extra);
 
-  function page(res: ServerResponse, body: string) {
+  function page(res: ServerResponse, body: string, head = "") {
     const config = JSON.stringify({
       features: [...on],
       shopOrigin: shopOrigin(),
       authOrigin: authOrigin(),
       shopHost: `${SHOP_HOSTNAME}:${shopPort}`,
       authHost: `${AUTH_HOSTNAME}:${authPort}`,
+      apiOrigin: apiOrigin(),
+      apiHost: `${API_HOSTNAME}:${apiPort}`,
     }).replaceAll("<", "\\u003c");
     send(
       res,
       200,
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Difficult App</title></head>
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Difficult App</title>${head}</head>
 <body><h1>Difficult App</h1>${body}<ul id="results"></ul>
 <script type="application/json" id="cfg">${config}</script>
 <script type="module" src="/client.js"></script></body></html>`,
@@ -138,6 +151,10 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
       );
     if (path === "/__difficult") return admin(req, res);
 
+    if (path === "/kc/done")
+      return void res
+        .writeHead(302, headers({ "set-cookie": "kc=1; Path=/", location: "/" }))
+        .end();
     if (path === "/cb") {
       if (cookie.sso !== "1") return send(res, 403, "no sso cookie", "text/plain");
       return void res
@@ -215,6 +232,21 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
       }, 80);
       return void res.on("close", () => clearInterval(timer));
     }
+    if (path === "/assets/pixel.png")
+      return send(
+        res,
+        200,
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+        "image/png",
+      );
+    if (path === "/assets/style.css") return send(res, 200, ":root{--ok:1}", "text/css");
+    if (path === "/assets/import.css")
+      return send(res, 200, `@import url("${shopOrigin()}/assets/style.css");`, "text/css");
+    if (path === "/assets/dynamic.css") return send(res, 200, ":root{--dynamic:1}", "text/css");
+    if (path === "/oidc/cb") return page(res, "", "");
     if (path === "/landing")
       return send(
         res,
@@ -223,6 +255,14 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
         "text/html",
       );
 
+    // The login page of a Keycloak-like server, on the login host.
+    if (has("keycloak-like") && cookie.kc !== "1")
+      return void res
+        .writeHead(
+          302,
+          headers({ location: `${authOrigin()}${KC_BASE}/protocol/openid-connect/auth` }),
+        )
+        .end();
     // Every other path is a page: a single-page app routes it itself.
     if (has("login") && cookie.session !== "shop") {
       const back = encodeURIComponent(`${shopOrigin()}/cb`);
@@ -234,10 +274,68 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
       res,
       has("abs-nav")
         ? `<p><a id="abs-link" href="${shopOrigin()}/landing">the app's own absolute address</a></p>`
-        : "",
+        : has("abs-assets")
+          ? `<img id="abs-img" src="${shopOrigin()}/assets/pixel.png" alt="">`
+          : has("no-referrer")
+            ? `<p><a id="rel-link" href="/landing">a link inside the page</a></p>
+<form id="rel-form" method="post" action="/landing"><button id="rel-submit">a form inside the page</button></form>`
+            : "",
+      has("abs-assets") ? `<link rel="stylesheet" href="${shopOrigin()}/assets/import.css">` : "",
     );
     return undefined;
   });
+
+  /**
+   * The checks a login server makes of a request, in the order it makes them. Each fails with its
+   * own label, so a 403 says WHICH part of the route failed: a cookie that did not come back, an
+   * Origin or a Referer that is another site's, a request that is not same-origin.
+   */
+  function gate(req: IncomingMessage): string | undefined {
+    if (cookiesOf(req).AUTH_SESSION_ID !== "s1") return "cookie-missing";
+    const origin = req.headers.origin;
+    if (origin != null && origin !== authOrigin()) return "origin-foreign";
+    const referer = req.headers.referer;
+    if (referer != null && !referer.startsWith(`${authOrigin()}/`)) return "referer-foreign";
+    const site = req.headers["sec-fetch-site"];
+    if (site != null && site !== "same-origin" && site !== "none") return "sec-fetch-cross-site";
+    return undefined;
+  }
+
+  const refused = (res: ServerResponse, req: IncomingMessage, reason: string) =>
+    send(
+      res,
+      403,
+      `403 reason=${reason} (cookie=${Object.keys(cookiesOf(req)).join(",") || "none"}; origin=${req.headers.origin ?? "none"}; referer=${req.headers.referer ?? "none"}; sec-fetch-site=${req.headers["sec-fetch-site"] ?? "none"})`,
+      "text/plain",
+    );
+
+  function keycloakLike(req: IncomingMessage, res: ServerResponse, url: URL): unknown {
+    if (url.pathname === `${KC_BASE}/protocol/openid-connect/auth`)
+      return send(
+        res,
+        200,
+        `<!doctype html><html><head><title>Sign in</title></head><body>
+<h1 id="kc-login">Sign in</h1>
+<a id="kc-home" href="${KC_BASE}/backstart-brand/home">home</a>
+<form id="kc-form" method="post" action="${KC_BASE}/login-actions/authenticate"><button id="kc-submit">Sign in</button></form>
+</body></html>`,
+        "text/html; charset=utf-8",
+        // What Keycloak sends: the cookie the later requests must bring back, and no Referer.
+        {
+          "set-cookie": `AUTH_SESSION_ID=s1; Path=${KC_BASE}/; HttpOnly`,
+          "referrer-policy": "no-referrer",
+        },
+      );
+    const reason = gate(req);
+    if (reason != null) return refused(res, req, reason);
+    if (url.pathname === `${KC_BASE}/backstart-brand/home`)
+      return send(res, 200, '<h1 id="kc-home-ok">brand home</h1>', "text/html");
+    if (url.pathname === `${KC_BASE}/login-actions/authenticate` && req.method === "POST") {
+      req.resume();
+      return void res.writeHead(302, { location: `${shopOrigin()}/kc/done` }).end();
+    }
+    return send(res, 404, "not found", "text/plain");
+  }
 
   const auth = createServer((req, res): unknown => {
     const url = new URL(req.url ?? "/", authOrigin());
@@ -251,6 +349,14 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
         })
         .end();
     }
+    if (url.pathname.startsWith(KC_BASE)) return keycloakLike(req, res, url);
+    if (url.pathname === "/oidc/auth") {
+      // The redirect_uri must be the one this client is registered with, as a login server checks.
+      const redirect = url.searchParams.get("redirect_uri") ?? "";
+      if (redirect !== `${shopOrigin()}/oidc/cb`)
+        return send(res, 400, "Invalid parameter: redirect_uri", "text/plain");
+      return void res.writeHead(302, { location: `${redirect}?code=ok` }).end();
+    }
     if (url.pathname === "/api/whoami")
       return send(res, 200, `auth sees cookie=${req.headers.cookie ?? ""}`, "text/plain");
     if (url.pathname === "/account") {
@@ -262,6 +368,15 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
         "text/html",
       );
     }
+    send(res, 404, "not found", "text/plain");
+    return undefined;
+  });
+
+  // The backend: answers a page that asks for it, and says so in a header and a socket.
+  const api = createServer((req, res): unknown => {
+    const url = new URL(req.url ?? "/", apiOrigin());
+    if (url.pathname === "/api/data")
+      return send(res, 200, JSON.stringify({ backend: "api" }), "application/json");
     send(res, 404, "not found", "text/plain");
     return undefined;
   });
@@ -293,10 +408,12 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
     );
   const shopSockets = sockets(shop, "/ws");
   const authSockets = sockets(auth, "/live");
+  const apiSockets = sockets(api, "/live");
 
-  [shopPort, authPort] = await Promise.all([
+  [shopPort, authPort, apiPort] = await Promise.all([
     listen(shop, options.shopPort ?? 0),
     listen(auth, options.authPort ?? 0),
+    listen(api, options.apiPort ?? 0),
   ]);
 
   return {
@@ -306,6 +423,9 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
     get authOrigin() {
       return authOrigin();
     },
+    get apiOrigin() {
+      return apiOrigin();
+    },
     features: () => [...on],
     setFeatures(features) {
       on.clear();
@@ -314,10 +434,12 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
     seen,
     close: () =>
       new Promise((done) => {
-        for (const wss of [shopSockets, authSockets]) for (const c of wss.clients) c.terminate();
+        for (const wss of [shopSockets, authSockets, apiSockets])
+          for (const c of wss.clients) c.terminate();
         shop.closeAllConnections();
         auth.closeAllConnections();
-        shop.close(() => auth.close(() => done()));
+        api.closeAllConnections();
+        shop.close(() => auth.close(() => api.close(() => done())));
       }),
   };
 }
