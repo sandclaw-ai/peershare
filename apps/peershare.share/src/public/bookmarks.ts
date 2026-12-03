@@ -4,6 +4,7 @@
  */
 
 import type { CatalogEntry } from "@statewalker/httpeers-share";
+import type { HouseRules } from "./types.js";
 
 export interface Bookmark {
   label: string;
@@ -16,6 +17,11 @@ export type SharedCatalogEntry = CatalogEntry & {
   bookmarks?: Bookmark[];
   /** The origins of the Service's hosts, the first its own. */
   origins?: string[];
+  /**
+   * The Sharer's house rules for the Service (`HouseRules`): requests the Guest's PeerShare follows
+   * by default. NOT a protection; the addresses above are what is shared.
+   */
+  rules?: HouseRules;
 };
 
 /**

@@ -20,6 +20,7 @@
     "./node": "./src/node/index.ts",
     "./browser": "./src/browser/index.ts",
     "./extension": "./src/public/extension.ts",
+    "./framing": "./src/public/framing.ts",
     "./fragment": "./src/fragment.ts"
   },
   "files": [

@@ -198,12 +198,17 @@ import { u } from "../lib/url.ts";
   </p>
 
   <h3>What "Show it even if it forbids embedding" does</h3>
-  <p>The switch is in each service's settings, off until you turn it on. When it is on:</p>
+  <p>
+    The switch is in each service's settings, off until you turn it on. It is a <strong>house
+    rule</strong> (<a href="#boundaries">section 13</a>): a request your guests' PeerShare follows,
+    not a protection that is yours. The rule it lifts protects the people who use the app, and a
+    guest's browser could always lift it. When it is on:
+  </p>
   <ul>
     <li>
-      your tab removes <code>X-Frame-Options</code> and the <code>frame-ancestors</code> rule
-      from that service's answers <strong>on their way to your guests</strong>, and nothing
-      else: every other rule of the app's Content-Security-Policy (where scripts may come from,
+      your guest's browser removes <code>X-Frame-Options</code> and the
+      <code>frame-ancestors</code> rule from that service's answers (the session's worker does it,
+      not your tab: your side passes the answers through), and nothing else: every other rule of the app's Content-Security-Policy (where scripts may come from,
       where the page may connect) stays in force;
     </li>
     <li>
@@ -329,9 +334,11 @@ import { u } from "../lib/url.ts";
         accept requests they would have refused. That is the point, and the same cost as above.
       </li>
       <li>
-        <strong>Not covered:</strong> a live connection (WebSocket) the proxy opens to the app
-        sends what the proxy's own client sends, not the rewritten headers, so an app that
-        requires an <code>Origin</code> on its WebSocket may still refuse it. A remote
+        <strong>WebSockets are included, from proxy 0.4.0 (also those opened inside a Web Worker, other than SharedWorker):</strong> the handshake the proxy makes
+        with the app carries the guest's cookies (from the same per-guest jar) and the app's own
+        <code>Origin</code>, under the same switches. The cost is the same one: an app's check
+        that a socket comes from its own page (the defence against cross-site socket hijacking)
+        no longer stands between a caller the proxy lets in and the app. A remote
         <code>https</code> service shared directly, and the browser extension's route, still see
         the PeerShare page's origin: the browser does not let a page change it.
       </li>
@@ -357,8 +364,13 @@ import { u } from "../lib/url.ts";
 
   <h2 id="added-scripts">10. Scripts PeerShare can add to an app's pages</h2>
   <p>
-    Two switches on a service put a small script into the app's HTML pages, on their way to
-    guests. Both are off until you turn them on, and you can turn them off while sharing:
+    Two switches on a service put a small script into the app's HTML pages. They are <strong>house
+    rules</strong> (<a href="#boundaries">section 13</a>): requests your guests' PeerShare follows, and a
+    guest's browser could do otherwise. Both are off until you turn them on, and you can turn them
+    off while sharing. <strong>This is done in the guest's
+    browser</strong>, by the session's own worker, with the settings you chose (they travel in
+    the service list): your computer and your tab pass the pages through unread, so they neither
+    parse nor change what an app sends.
   </p>
   <ul>
     <li>
@@ -376,6 +388,13 @@ import { u } from "../lib/url.ts";
       <strong>The scripts run with the page's own rights.</strong> They can read what the page
       reads, and make the requests it makes. For your guests they are part of the app, so turn
       them on only for apps you would let run in a guest's browser anyway.
+    </li>
+    <li>
+      <strong>The guest's side does it, in an isolated place.</strong> The worker of a
+      session's own origin rewrites that session's pages: a hostile page's markup can only slow
+      down its own session, not the guest's PeerShare page that holds their key. It works in one
+      pass over the text, leaves a tag or an attribute longer than a few KB alone, and passes a page
+      larger than 8 MB through as it is.
     </li>
     <li>
       <strong>They are PeerShare's files, not yours or the app's.</strong> They are served by the
@@ -494,6 +513,59 @@ import { u } from "../lib/url.ts";
       address before you allow it. Your tab's title shows <em>(1)</em> while a request waits.
     </li>
   </ul>
+
+  <h2 id="boundaries">13. What is a boundary, and what is a house rule</h2>
+  <p>
+    The service dialog has two groups, and they are different in kind. It is worth knowing which is
+    which, because only one of them protects you.
+  </p>
+  <h3>Boundaries: what you share</h3>
+  <p>
+    Enforced on <strong>your</strong> side. A guest cannot go past them, whatever their browser or
+    their copy of PeerShare does:
+  </p>
+  <ul>
+    <li>
+      <strong>Which addresses are reachable:</strong> a service's address, its other addresses, and
+      what you allowed a guest to ask for (section 12). Nothing else on your computer or network
+      can be reached through PeerShare, and a guest names a number, never an address.
+    </li>
+    <li>
+      <strong>What the proxy may reach at all:</strong> this computer, your network and
+      <code>*.localhost</code>; a public address only through the extension's separate, opt-in
+      route (section 7).
+    </li>
+    <li>
+      <strong>Who is let in:</strong> membership, single-use invites, revoking a guest, pausing a
+      service.
+    </li>
+    <li>
+      <strong>What a guest's request looks like to your apps:</strong> the proxy's own cookie jar
+      for each guest, and its rewrite of <code>Origin</code>, <code>Referer</code> and
+      <code>Sec-Fetch-Site</code> (section 9).
+    </li>
+  </ul>
+  <h3>House rules: how you intend it to be used</h3>
+  <p>
+    Requests to your guests' PeerShare, which follows them by default. They are <strong>not a
+    protection</strong>: the guest's browser acts on the page, so it can always do otherwise, as it
+    always could with a frame rule or a script. They shape what a guest sees; they stop no one from
+    anything:
+  </p>
+  <ul>
+    <li>
+      <strong>Show it even if it forbids embedding</strong> (section 8): the rule it lifts protects
+      the people who use the app from clickjacking, not you.
+    </li>
+    <li><strong>Fix links and live connections</strong> and <strong>Pretend its service worker is
+      installed</strong> (section 10): scripts the guest's side adds to the pages.</li>
+    <li>Bookmarks, and which service is the default.</li>
+  </ul>
+  <p>
+    So <strong>do not rely on a house rule to keep a guest from something</strong>: if it matters,
+    it belongs in what you share. Equally, turning a house rule on does not expose anything of
+    yours: it changes only what a guest's own browser does with what you already share.
+  </p>
 
   <h2 id="limits">What PeerShare does not protect against</h2>
   <div class="callout warn">

@@ -1,4 +1,9 @@
-import { addressPath, type Bookmark, type GuestHostRequest } from "@statewalker/peershare.share";
+import {
+  addressPath,
+  type Bookmark,
+  type GuestHostRequest,
+  type HouseRules,
+} from "@statewalker/peershare.share";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -314,6 +319,8 @@ export interface ViewerTab {
   bookmarks?: Bookmark[];
   /** The origins of the service's hosts, the first its own; only when it has more than one. */
   origins?: string[];
+  /** The Sharer's house rules for the service: how they intend it to be used (a courtesy, not a protection). */
+  rules?: HouseRules;
 }
 
 export interface GuestViewerProps {

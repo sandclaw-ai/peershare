@@ -253,7 +253,7 @@ function builtInKinds(init: PeerShareInit): UpstreamKind[] {
       id: "bridged",
       label: "On this computer or network (through the Bridge)",
       check: (target) => checkServiceTarget("bridged", target),
-      socket: (target, path, protocols) => {
+      socket: (target, path, protocols, guest) => {
         const bridge = init.bridge?.();
         if (bridge == null) {
           throw new Error(
@@ -266,6 +266,9 @@ function builtInKinds(init: PeerShareInit): UpstreamKind[] {
         const q = new URLSearchParams({
           target: `${target.replace(/\/$/, "")}${path}`,
           protocols: protocols.join(","),
+          // Which Guest this is for: the proxy keeps their cookies, and puts them on the handshake.
+          // A proxy that does not know the parameter ignores it, and sends none.
+          ...(guest != null ? { guest } : {}),
         });
         // The app's own subprotocols are offered too, so the Bridge can hand back the one the app chose.
         return new WebSocket(`${bridge.base.replace(/^http/, "ws")}/.peershare/socket?${q}`, [

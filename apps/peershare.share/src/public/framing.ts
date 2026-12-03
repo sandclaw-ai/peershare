@@ -8,7 +8,8 @@
  * error instead of it.
  *
  * `allowFraming` (per Service, off by default) removes exactly those two
- * rules from what the Sharer's hub sends to Guests, and nothing else: the
+ * rules from the answers, on the GUEST's side (the session's worker, `page-rewrite.ts`), and
+ * nothing else: the
  * rest of the Service's CSP stays in force, and the Service on its own origin
  * (what the Sharer opens directly) keeps all its rules. The session shell
  * then adds its own `frame-ancestors`, which admits only pages on the parent

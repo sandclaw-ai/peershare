@@ -6,6 +6,58 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.15.0 — 2026-12-03 — Live connections of workers; sockets with cookies
+
+  Added
+  - A Web Worker's own WebSocket is carried too: workers loaded by URL
+    (classic and module, also ones that import files relative to
+    themselves) and workers made from a blob. The session's worker puts a
+    small shim first in a worker's script; a blob worker gets it from the
+    page's shim. The worker asks the page that made it, which knows the
+    app's hosts and hands the socket on. SharedWorker and ServiceWorker are
+    not covered (no single page to ask).
+  - Sockets reach apps that want a login cookie or an Origin on the
+    handshake, with proxy 0.4.0 (see proxy/CHANGELOG.txt). The sharer's
+    page names the guest on the socket so the proxy can use that guest's
+    cookies.
+  - Difficult App: socket features for cookie, Origin check, and four worker
+    kinds; the table expects each to pass.
+
+0.14.0 — 2026-12-03 — The pages are processed on the guest's side
+
+  Changed
+  - Everything done to an app's pages on their way to a guest now happens
+    in the guest's browser, in one place: the session's own worker
+    (page-rewrite.ts). That is the WebSocket shim, the URL patch's script,
+    the service worker stand-in, the rewrite of the app's absolute addresses
+    in HTML and CSS, and taking the frame rules off. The sharer's tab used
+    to read and rewrite every HTML and CSS body of every guest, and to add
+    script tags: work for all guests, done by one tab, on untrusted markup,
+    in the tab that holds the sharer's key. Now it passes bodies through
+    unread, and keeps what is about security: who may reach what, routing
+    to the listed addresses, the proxy's header and cookie handling. The
+    switches (embedding, fix links, service worker stand-in) are HOUSE
+    RULES, not boundaries: requests that travel in the service list, which a
+    guest's PeerShare follows by default and a guest's browser can always
+    ignore, as it always could. A guest's page reads them again on each page
+    load, so a switch turned while sharing applies to the next page.
+  - The service dialog says which is which: "What you share" (the
+    addresses: the boundary, enforced on the sharer's side) and "House rules"
+    (how you intend the service to be used). The help's "Why it is safe",
+    section 13, lists both, and says not to rely on a house rule to keep a
+    guest from anything.
+  - WebSockets: a socket opened with an http:// or https:// URL (browsers
+    accept it) to another of the app's hosts is carried too. The Difficult
+    App now tests sockets to another host in ten ways: subprotocols, 256 KB
+    binary frames, 200 messages in order, a server that speaks first, close
+    codes, six at once, a socket in a Web Worker, a handshake that needs a
+    cookie, and one that checks Origin. The last three do not work yet, and
+    the table says so.
+  - The worker's page processing is bounded for markup that is untrusted:
+    one pass over the text, tags and attributes beyond a few KB left alone,
+    pages beyond 8 MB passed through. Tests feed it hostile pages.
+  - The help says where each thing is done.
+
 0.13.0 — 2026-12-03 — A guest can ask for another address
 
   Added

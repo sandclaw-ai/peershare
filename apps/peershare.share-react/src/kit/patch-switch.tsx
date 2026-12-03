@@ -32,12 +32,13 @@ export function PatchSwitch({
         </span>
         <span className="text-muted-foreground text-xs">
           <span className="text-foreground font-medium">Technical:</span> a{" "}
-          <code>&lt;script src="/_shell/url-patch.js"&gt;</code> is put first in each HTML page you
-          serve, and the app's HTML and CSS are rewritten where they name its addresses for the page
-          to load. The script changes <code>fetch</code>, <code>XMLHttpRequest</code>,{" "}
-          <code>EventSource</code>, <code>WebSocket</code>, <code>window.open</code>, links, forms
-          and navigations to the app's addresses. It runs with the page's own rights, so it is part
-          of the app for your guests.
+          <code>&lt;script src="/_shell/url-patch.js"&gt;</code> is put first in each HTML page, and
+          the app's HTML and CSS are rewritten where they name its addresses for the page to load,
+          both in <strong>your guest's browser</strong>, by the session's own worker: your side
+          passes the pages through unread. The script changes <code>fetch</code>,{" "}
+          <code>XMLHttpRequest</code>, <code>EventSource</code>, <code>WebSocket</code>,{" "}
+          <code>window.open</code>, links, forms and navigations to the app's addresses. It runs
+          with the page's own rights, so it is part of the app for your guests.
         </span>
       </span>
       <Switch checked={checked} onCheckedChange={onChange} />

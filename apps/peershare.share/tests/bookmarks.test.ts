@@ -174,34 +174,38 @@ describe("a service with several hosts", () => {
     expect(catalog.find((c) => c.id === "solo")?.origins).toEqual(["https://solo.example"]);
   });
 
-  it("puts the patch's tag into HTML pages while it is on, and not when it is off", async () => {
+  it("passes a page through unread, whatever is switched on; the house rules go to Guests in the catalog", async () => {
     const { sharer } = sharerWith(true);
     await sharer.ready;
-    await sharer.add({ ...draft, patch: true });
+    await sharer.add({ ...draft, patch: true, stubServiceWorker: true, allowFraming: true });
     const page = async (path: string) =>
       (await sharer.mount()(new Request(`http://hub/s/shop${path}`))).text();
-    const first = await page("/");
-    expect(first).toMatch(
-      /<head><script src="\/_shell\/url-patch\.js" data-peershare="[^"]+"><\/script><title>/,
-    );
-    const config = /data-peershare="([^"]+)"/.exec(first)?.[1] ?? "";
-    expect(JSON.parse(decodeURIComponent(config))).toEqual({
-      self: 0,
-      hosts: ["https://shop.example", "https://auth.example"],
-    });
-    expect(
-      JSON.parse(
-        decodeURIComponent(
-          /data-peershare="([^"]+)"/.exec(await page("/__peershare/h1/"))?.[1] ?? "",
-        ),
-      ),
-    ).toMatchObject({ self: 1 });
+    // The app's own text: no script tag, nothing rewritten. That is the Guest's side's work.
+    const original = "<!doctype html><html><head><title>x</title></head><body>hi</body></html>";
+    expect(await page("/")).toBe(original);
+    expect(await page("/__peershare/h1/")).toBe(original);
 
-    // Switched off while sharing: the next page has no tag. A caller that omits it keeps it on.
+    const catalog = async () =>
+      (
+        (await (await sharer.mount()(new Request("http://hub/s/"))).json()) as SharedCatalogEntry[]
+      )[0];
+    expect((await catalog())?.rules).toEqual({
+      allowFraming: true,
+      patch: true,
+      stubServiceWorker: true,
+    });
+    // Switched off while sharing: the next catalog says so. A caller that omits it keeps it on.
     await sharer.edit("shop", { ...draft });
-    expect(await page("/")).toContain("url-patch.js");
-    await sharer.edit("shop", { ...draft, patch: false });
-    expect(await page("/")).not.toContain("url-patch.js");
+    expect((await catalog())?.rules).toMatchObject({ patch: true });
+    await sharer.edit("shop", {
+      ...draft,
+      patch: false,
+      stubServiceWorker: false,
+      allowFraming: false,
+    });
+    const off = await catalog();
+    // No house rule on: no `rules` at all.
+    expect(off).not.toHaveProperty("rules");
   });
 
   it("refuses an extra address its kind does not accept", async () => {

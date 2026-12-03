@@ -12,27 +12,27 @@ import {
   type ProbeReport,
   probe,
   type ServiceEntry,
+  SOCKET_HEADER,
   serviceTable,
 } from "@statewalker/httpeers-share";
 import type { Upstream } from "@statewalker/webrun-http-proxy";
 import type { SharedCatalogEntry } from "../public/bookmarks.js";
 import { type DiagnosticsLog, noLog } from "../public/diagnostics.js";
 import type { UpstreamKind } from "../public/extension-points.js";
-import { refusesFraming, withoutFramingRules } from "../public/framing.js";
+import { refusesFraming } from "../public/framing.js";
 import { hostOrigins, splitHostPath } from "../public/hosts.js";
-import type {
-  HostCheck,
-  HostRequest,
-  LocalNetworkPermission,
-  Result,
-  ServiceDraft,
-  SharedService,
-  SharerState,
-  SharerStore,
+import {
+  type HostCheck,
+  type HostRequest,
+  houseRulesOf,
+  type LocalNetworkPermission,
+  type Result,
+  type ServiceDraft,
+  type SharedService,
+  type SharerState,
+  type SharerStore,
 } from "../public/types.js";
 import { HostRequests } from "./host-requests.js";
-import { PATCH_SCRIPT_PATH, STUB_SCRIPT_PATH, scriptTag, withScripts } from "./patch-injection.js";
-import { rewriteResponse } from "./rewrite-hosts.js";
 import { registersServiceWorker } from "./service-worker.js";
 
 export class SharerManager {
@@ -360,10 +360,17 @@ export class SharerManager {
 
   /** The Sharer's `/s` mount: what Guests reach over the mesh. */
   mount() {
-    const table = serviceTable(() => this.entries(), { sharerName: () => this.state.name });
+    const options = { sharerName: () => this.state.name };
+    const table = serviceTable(() => this.entries(), options);
     return async (request: Request): Promise<Response> => {
       if (new URL(request.url).pathname === "/s/__requests") return this.answerRequests(request);
-      const response = await table(request);
+      // A socket is for one Guest, whom the mesh proved: its table is made knowing who, so the
+      // proxy can use their cookie jar for the handshake. Rare, so a table for it costs nothing.
+      const peer = lookupPeer(request);
+      const forSocket = request.headers.has(SOCKET_HEADER) && typeof peer === "string";
+      const response = await (forSocket ? serviceTable(() => this.entries(peer), options) : table)(
+        request,
+      );
       const { pathname } = new URL(request.url);
       if (pathname !== "/s/" && pathname !== "/s") return response;
       // The table's catalog knows no Bookmarks: added here, per request as well.
@@ -374,6 +381,11 @@ export class SharerManager {
           return {
             ...entry,
             ...(service?.bookmarks != null ? { bookmarks: service.bookmarks } : {}),
+            // The house rules: how the Sharer intends the Service to be used. The Guest's side
+            // applies them to the pages (`page-rewrite.ts`) as a courtesy, not because it must.
+            ...(service != null && houseRulesOf(service) != null
+              ? { rules: houseRulesOf(service) }
+              : {}),
             // The origins the app knows its hosts by: a Guest's page follows redirects between
             // them, and tells a host that is shared from one that is not.
             ...(service != null
@@ -385,7 +397,8 @@ export class SharerManager {
     };
   }
 
-  private entries(): ServiceEntry[] {
+  /** The Services as the table needs them; `guest` is who a socket opened now is for. */
+  private entries(guest?: string): ServiceEntry[] {
     return this.state.services.map((s) => {
       const targets = [s.target, ...(s.extraTargets ?? [])];
       return {
@@ -401,7 +414,7 @@ export class SharerManager {
           const { index, path: rest } = splitHostPath(path);
           const target = targets[index];
           if (target == null) throw new Error(`${s.name} has no host ${index}`);
-          return kind.socket(target, rest, protocols);
+          return kind.socket(target, rest, protocols, guest);
         },
       };
     });
@@ -410,10 +423,9 @@ export class SharerManager {
   /**
    * One Service's hosts as one Upstream: a request for host N (`/__peershare/hN/…`) goes to the
    * Nth address, the others to the Service's own. Only addresses the Sharer listed can be named:
-   * a Guest picks a number, never an address. With the patch on, HTML pages carry its script.
+   * a Guest picks a number, never an address. Bodies go through unread.
    */
   private hostRouter(service: SharedService, targets: string[]): Upstream {
-    const hosts = hostOrigins(targets);
     return async (request) => {
       const url = new URL(request.url);
       const { index, path } = splitHostPath(url.pathname);
@@ -439,31 +451,11 @@ export class SharerManager {
               body: body != null && body.byteLength > 0 ? body : undefined,
               signal: request.signal,
             });
-      const at = { ...service, target };
-      const upstream = service.allowFraming === true ? this.framable(at) : this.upstreamOf(at);
-      const upstreamResponse = await upstream(forward);
-      // With the patch on, the app's own absolute addresses in what the page loads (stylesheets,
-      // images, fonts) become paths the Sharer can answer: see `rewrite-hosts.ts`.
-      const response =
-        service.patch === true
-          ? await rewriteResponse(upstreamResponse, hosts, index)
-          : upstreamResponse;
-      return withScripts(response, [
-        ...(service.stubServiceWorker === true ? [scriptTag(STUB_SCRIPT_PATH)] : []),
-        ...(service.patch === true ? [scriptTag(PATCH_SCRIPT_PATH, { self: index, hosts })] : []),
-      ]);
+      // Passed through as it comes: what the Guest's page needs done to it (the URL patch, the
+      // addresses of what it loads, the frame rules) is the Guest's side's work, with the settings
+      // in the catalog (`page-rewrite.ts`). This side decides who may reach what, and nothing more.
+      return this.upstreamOf({ ...service, target })(forward);
     };
-  }
-
-  /**
-   * What Guests get of a Service the Sharer allowed to be framed: its answers
-   * without `X-Frame-Options` and CSP `frame-ancestors`, everything else as is.
-   * Only here, on the way to Guests: the Probe and the Service's own origin
-   * see its real headers.
-   */
-  private framable(service: SharedService): Upstream {
-    const upstream = this.upstreamOf(service);
-    return async (request) => withoutFramingRules(await upstream(request));
   }
 
   private upstreamOf(service: SharedService): Upstream {

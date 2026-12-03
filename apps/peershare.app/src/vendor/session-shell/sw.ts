@@ -18,6 +18,13 @@
  */
 
 import { startRelayServiceWorker } from "@statewalker/webrun-http-browser/relay-worker";
+import {
+  decodePageConfig,
+  PAGE_HEADER,
+  processPage,
+  withoutPageHeader,
+  withWorkerShim,
+} from "../../page-rewrite.js";
 import { sessionErrorPage } from "./errors.js";
 import {
   canRegisterService,
@@ -79,6 +86,19 @@ function withReferrerPolicy(response: Response): Response {
   });
 }
 
+/**
+ * What the Guest's page asked for on this Service's pages (`page-rewrite.ts`): its settings come in
+ * a header the Guest's page sets on each answer, and the app cannot forge it, because the page
+ * sets it over whatever the app sent. An answer without one (the relay's own errors) is left alone.
+ */
+function withPageSettings(response: Response, request: Request): Response {
+  const config = decodePageConfig(response.headers.get(PAGE_HEADER));
+  if (config == null) return withoutPageHeader(response);
+  const processed = processPage(response, config);
+  // A Web Worker's script gets the worker shim first (which kind of worker it is, is read from the script).
+  return request.destination === "worker" ? withWorkerShim(processed) : processed;
+}
+
 startRelayServiceWorker(self, {
   // A root mount claims every path, so the shell's own files must be reserved
   // from it or the session cannot bootstrap at all.
@@ -91,8 +111,12 @@ startRelayServiceWorker(self, {
   canRegister: (client, key) => canRegisterService(client.url, key),
   // A live app keeps its session; a second relay page cannot take it over.
   takeover: "first-wins",
+  // Page processing first (it may take the app's frame rules off), then the shell's own.
   decorateResponse: (response, request) =>
     withReferrerPolicy(
-      withFrameAncestors(sessionErrorPage(response, request) ?? response, FRAME_ANCESTORS),
+      withFrameAncestors(
+        withPageSettings(sessionErrorPage(response, request) ?? response, request),
+        FRAME_ANCESTORS,
+      ),
     ),
 });

@@ -310,6 +310,7 @@ export function GuestScreen({ link, sharerName, frameFor, detected }: GuestScree
     paused: c.paused,
     ...(c.bookmarks != null ? { bookmarks: c.bookmarks } : {}),
     ...(c.origins != null ? { origins: c.origins } : {}),
+    ...(c.rules != null ? { rules: c.rules } : {}),
   }));
   return (
     <GuestViewer

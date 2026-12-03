@@ -113,3 +113,34 @@ export interface GuestHostRequest {
   status: HostRequestStatus;
   at: number;
 }
+
+/**
+ * HOW THE SHARER INTENDS A SERVICE TO BE USED, as opposed to WHAT IS SHARED.
+ *
+ * What is shared (a Service's address, its other addresses, what the Sharer allowed a Guest to ask
+ * for) is the boundary: the Sharer's side enforces it, and a Guest cannot go past it whatever their
+ * browser does. A house rule is a request to the Guest's PeerShare, which follows it by default and
+ * which a Guest's browser can ignore: the Guest's side is the one that acts on a page, so it always
+ * could. They protect no one from the Guest. They are the Sharer's intention, and the Guest's
+ * PeerShare is courteous.
+ *
+ *   allowFraming       show the app inside PeerShare's frame although it forbids being framed
+ *   patch              send the app's calls, sockets, links and assets that name its other addresses
+ *                      to where the Guest can reach them
+ *   stubServiceWorker  let the app's attempt to register a service worker succeed
+ */
+export interface HouseRules {
+  allowFraming?: boolean;
+  patch?: boolean;
+  stubServiceWorker?: boolean;
+}
+
+/** The house rules of a Service that are on, or `undefined` when none are. */
+export function houseRulesOf(service: HouseRules): HouseRules | undefined {
+  const rules: HouseRules = {
+    ...(service.allowFraming === true ? { allowFraming: true } : {}),
+    ...(service.patch === true ? { patch: true } : {}),
+    ...(service.stubServiceWorker === true ? { stubServiceWorker: true } : {}),
+  };
+  return Object.keys(rules).length > 0 ? rules : undefined;
+}

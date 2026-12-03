@@ -471,6 +471,13 @@ export function ServiceForm({
           </Button>
         </p>
       )}
+      <div className="grid gap-0.5">
+        <h3 className="text-sm font-semibold">What you share</h3>
+        <p className="text-muted-foreground text-xs">
+          The addresses your guests can reach through your computer. This is the boundary: a guest
+          cannot reach anything that is not listed here, whatever their browser does.
+        </p>
+      </div>
       <div className="grid gap-1.5">
         <Label htmlFor="service-name">Name</Label>
         <Input
@@ -542,6 +549,53 @@ export function ServiceForm({
             : "Where the app sends its pages, e.g. a login host. One per line. Guests open each in its own page, and the app's redirects between them work."}
         </p>
       </div>
+      <Label className="flex items-center justify-between gap-3 rounded-lg border p-3 font-normal">
+        <span className="grid gap-0.5">
+          <span className="text-sm font-medium">Default service</span>
+          <span className="text-muted-foreground text-xs">
+            {onlyOne
+              ? "Guests see it first. Your only service is always the default."
+              : handedTo != null
+                ? `Turned off, ${handedTo} becomes the default.`
+                : "Guests see it first. Only one service is the default."}
+          </span>
+        </span>
+        <Switch
+          checked={onlyOne || draft.isDefault}
+          disabled={onlyOne}
+          onCheckedChange={(on) => setDraft({ ...draft, isDefault: on })}
+        />
+      </Label>
+      <Label
+        className={cn(
+          "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
+          draft.anyUrl === true && "border-warning/50 bg-warning/5",
+        )}
+      >
+        <span className="grid gap-1.5">
+          <Badge className="bg-destructive w-fit text-white">ADVANCED</Badge>
+          <span className="text-sm font-medium">Any URL, through the browser extension</span>
+          <span className="text-muted-foreground text-xs">
+            Shares any web address, also a public website that doesn't allow calls from PeerShare.
+            Your browser extension fetches it for your guests, from your computer and your internet
+            connection, but without your cookies or logins. Works only with the PeerShare browser
+            extension, and only after you turn on “Allow any website” in its popup. No live
+            connections (WebSockets).
+          </span>
+        </span>
+        <Switch
+          checked={draft.anyUrl === true}
+          onCheckedChange={(on) => setDraft({ ...draft, anyUrl: on })}
+        />
+      </Label>
+      <div className="mt-2 grid gap-0.5 border-t pt-4">
+        <h3 className="text-sm font-semibold">House rules</h3>
+        <p className="text-muted-foreground text-xs">
+          How you intend this service to be used. Your guests' PeerShare follows them by default,
+          but they are requests, not protection: a guest's browser can always ignore them. What you
+          share above is what is protected.
+        </p>
+      </div>
       <div className="grid gap-1.5">
         <Label htmlFor="service-bookmarks">Bookmarks (optional)</Label>
         <textarea
@@ -564,23 +618,6 @@ export function ServiceForm({
             : "Pages your guests can open with one click. One per line: Label | path or full URL."}
         </p>
       </div>
-      <Label className="flex items-center justify-between gap-3 rounded-lg border p-3 font-normal">
-        <span className="grid gap-0.5">
-          <span className="text-sm font-medium">Default service</span>
-          <span className="text-muted-foreground text-xs">
-            {onlyOne
-              ? "Guests see it first. Your only service is always the default."
-              : handedTo != null
-                ? `Turned off, ${handedTo} becomes the default.`
-                : "Guests see it first. Only one service is the default."}
-          </span>
-        </span>
-        <Switch
-          checked={onlyOne || draft.isDefault}
-          disabled={onlyOne}
-          onCheckedChange={(on) => setDraft({ ...draft, isDefault: on })}
-        />
-      </Label>
       <PatchSwitch
         checked={draft.patch === true}
         onChange={(on) => setDraft({ ...draft, patch: on })}
@@ -609,28 +646,6 @@ export function ServiceForm({
       <Label
         className={cn(
           "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
-          draft.anyUrl === true && "border-warning/50 bg-warning/5",
-        )}
-      >
-        <span className="grid gap-1.5">
-          <Badge className="bg-destructive w-fit text-white">ADVANCED</Badge>
-          <span className="text-sm font-medium">Any URL, through the browser extension</span>
-          <span className="text-muted-foreground text-xs">
-            Shares any web address, also a public website that doesn't allow calls from PeerShare.
-            Your browser extension fetches it for your guests, from your computer and your internet
-            connection, but without your cookies or logins. Works only with the PeerShare browser
-            extension, and only after you turn on “Allow any website” in its popup. No live
-            connections (WebSockets).
-          </span>
-        </span>
-        <Switch
-          checked={draft.anyUrl === true}
-          onCheckedChange={(on) => setDraft({ ...draft, anyUrl: on })}
-        />
-      </Label>
-      <Label
-        className={cn(
-          "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
           draft.allowFraming === true && "border-warning/50 bg-warning/5",
         )}
       >
@@ -644,15 +659,17 @@ export function ServiceForm({
             "Approve". Your guests see every app through the PeerShare page, so an app with this
             rule shows them only an error. On, PeerShare lifts the rule for your guests, so they can
             see and use the app. You use the app as before. Turn it on only for apps where an
-            unintended click by a guest can't do real harm, or for guests you trust.
+            unintended click by a guest can't do real harm, or for guests you trust. The rule
+            protects the people who use the app, not you, and whether it is kept is in the end their
+            browser's choice: this switch says what you intend, no more.
           </span>
           <span className="text-muted-foreground text-xs">
             <span className="text-foreground font-medium">Technical:</span> removes the{" "}
             <code>X-Frame-Options</code> header and the CSP <code>frame-ancestors</code> directive
-            from the responses guests get (the rest of the CSP stays). The guest's copy then runs
-            framable only by pages on sandclaw.ai, the session shell's own frame-ancestors. What
-            remains: a compromised sandclaw.ai page could clickjack a guest, acting with that
-            guest's own session; your cookies are never involved.{" "}
+            from the responses, in your guest's browser (the rest of the CSP stays). The guest's
+            copy then runs framable only by pages on sandclaw.ai, the session shell's own
+            frame-ancestors. What remains: a compromised sandclaw.ai page could clickjack a guest,
+            acting with that guest's own session; your cookies are never involved.{" "}
             <a
               className="underline"
               href={`${HELP_URL}security#framing`}

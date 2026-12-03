@@ -7,105 +7,19 @@
  * other host stay native.
  */
 
-type Events = "open" | "message" | "close" | "error";
+import { looksLocal } from "./local-host.ts";
+import { createSocketClass } from "./socket-class.ts";
 
 const Native = window.WebSocket;
 
-class PeerShareSocket extends EventTarget {
-  static readonly CONNECTING = 0;
-  static readonly OPEN = 1;
-  static readonly CLOSING = 2;
-  static readonly CLOSED = 3;
-  readonly CONNECTING = 0;
-  readonly OPEN = 1;
-  readonly CLOSING = 2;
-  readonly CLOSED = 3;
-
-  readonly url: string;
-  readyState = 0;
-  protocol = "";
-  extensions = "";
-  binaryType: BinaryType = "blob";
-  bufferedAmount = 0;
-  onopen: ((e: Event) => void) | null = null;
-  onmessage: ((e: MessageEvent) => void) | null = null;
-  onclose: ((e: CloseEvent) => void) | null = null;
-  onerror: ((e: Event) => void) | null = null;
-  private readonly port: MessagePort;
-
-  constructor(url: string | URL, protocols?: string | string[]) {
-    super();
-    this.url = new URL(url, location.href).href;
-    const channel = new MessageChannel();
-    this.port = channel.port1;
-    this.port.onmessage = (e) => this.receive(e.data);
-    const list = protocols == null ? [] : Array.isArray(protocols) ? protocols : [protocols];
-    const target = new URL(this.url);
-    window.parent.postMessage(
-      { peershare: "socket", path: `${target.pathname}${target.search}`, protocols: list },
-      "*",
-      [channel.port2],
-    );
-  }
-
-  send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
-    if (this.readyState !== 1)
-      throw new DOMException("the socket is not open", "InvalidStateError");
-    if (data instanceof Blob) {
-      void data.arrayBuffer().then((b) => this.port.postMessage({ send: b }, [b]));
-    } else if (typeof data === "string") this.port.postMessage({ send: data });
-    else {
-      const bytes = ArrayBuffer.isView(data)
-        ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)
-        : data.slice(0);
-      this.port.postMessage({ send: bytes }, [bytes as ArrayBuffer]);
-    }
-  }
-
-  close(code?: number, reason?: string): void {
-    if (this.readyState >= 2) return;
-    this.readyState = 2;
-    this.port.postMessage({ close: { code: code ?? 1000, reason: reason ?? "" } });
-  }
-
-  private receive(m: {
-    event: Events;
-    protocol?: string;
-    data?: string | ArrayBuffer;
-    code?: number;
-    reason?: string;
-  }) {
-    if (m.event === "open") {
-      this.readyState = 1;
-      this.protocol = m.protocol ?? "";
-      this.fire("open", new Event("open"));
-    } else if (m.event === "message") {
-      const data =
-        typeof m.data === "string" || this.binaryType === "arraybuffer"
-          ? m.data
-          : new Blob([m.data as ArrayBuffer]);
-      this.fire("message", new MessageEvent("message", { data }));
-    } else if (m.event === "error") this.fire("error", new Event("error"));
-    else {
-      this.readyState = 3;
-      this.fire(
-        "close",
-        new CloseEvent("close", {
-          code: m.code ?? 1006,
-          reason: m.reason ?? "",
-          wasClean: m.code === 1000,
-        }),
-      );
-      this.port.close();
-    }
-  }
-
-  private fire(type: Events, event: Event): void {
-    const handler = this[`on${type}` as const] as ((e: Event) => void) | null;
-    handler?.call(this, event);
-    this.dispatchEvent(event);
-  }
-}
+// The page asks its parent (the Viewer) for the connection, over the port.
+const PeerShareSocket = createSocketClass((port, url, protocols) => {
+  window.parent.postMessage(
+    { peershare: "socket", path: `${url.pathname}${url.search}`, protocols },
+    "*",
+    [port],
+  );
+});
 
 function PeerShareWebSocket(url: string | URL, protocols?: string | string[]) {
   const target = new URL(url, location.href);
@@ -135,24 +49,6 @@ Object.assign(PeerShareWebSocket, {
 // for each address, so that the Guest can ask the Sharer to share it (`host-requests.ts`).
 
 const reported = new Set<string>();
-
-/** Names that mean "this computer or a local network": what the Bridge could reach. */
-function looksLocal(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h === "::1")
-    return true;
-  const m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(h);
-  if (m == null) return false;
-  const a = Number(m[1]);
-  const b = Number(m[2]);
-  return (
-    a === 127 ||
-    a === 10 ||
-    (a === 192 && b === 168) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 100 && b >= 64 && b <= 127)
-  );
-}
 
 function report(url: string | URL): void {
   let target: URL;
@@ -202,6 +98,79 @@ if (window.EventSource != null) {
           report(url);
       });
       return source;
+    },
+  });
+}
+
+// ——— Web Workers ———
+//
+// A worker's own `WebSocket` is replaced by `worker-shim.ts`, which asks THIS page (the one that
+// made the worker) for the connection. The page decides the path, because it knows the Service's
+// hosts (the URL patch tells it, `__peershareSocketPath`), and hands the request to the Viewer, as
+// for its own sockets. A blob worker's script is not seen by the session's worker, so the shim is
+// put first in it here.
+
+declare global {
+  interface Window {
+    /** Set by the URL patch: the path on this session for a socket to another of the app's hosts. */
+    __peershareSocketPath?: (url: URL) => string | undefined;
+  }
+}
+
+/** The path on this session's host for a worker's socket, or `undefined` when no one can carry it. */
+function pathForWorkerSocket(raw: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  const http = new URL(url.href.replace(/^ws/, "http"));
+  if (http.origin === location.origin) return `${url.pathname}${url.search}`;
+  return window.__peershareSocketPath?.(url);
+}
+
+function relayWorkerSocket(request: { url?: unknown; protocols?: unknown }, port: MessagePort) {
+  const path = pathForWorkerSocket(String(request.url));
+  if (path == null) {
+    // As a socket that never connected: an error, then a close.
+    port.postMessage({ event: "error" });
+    port.postMessage({ event: "close", code: 1006, reason: "" });
+    return;
+  }
+  window.parent.postMessage(
+    { peershare: "socket", path, protocols: (request.protocols as string[]) ?? [] },
+    "*",
+    [port],
+  );
+}
+
+/** A blob worker's script with the shim first: the shim's address is absolute, a blob has no base. */
+function withShimPrelude(blobUrl: string, module: boolean): string {
+  const shim = JSON.stringify(`${location.origin}/_shell/worker-shim.js`);
+  const original = JSON.stringify(blobUrl);
+  const code = module
+    ? `import ${shim};import ${original};`
+    : `importScripts(${shim});importScripts(${original});`;
+  return URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+}
+
+const NativeWorker = window.Worker;
+if (NativeWorker != null) {
+  window.Worker = new Proxy(NativeWorker, {
+    construct(target, [url, options], newTarget) {
+      const text = String(url);
+      const source = text.startsWith("blob:")
+        ? withShimPrelude(text, (options as WorkerOptions | undefined)?.type === "module")
+        : url;
+      const worker = Reflect.construct(target, [source, options], newTarget) as Worker;
+      // First in line, so the app's own listeners (added later) never see these messages.
+      worker.addEventListener("message", (event) => {
+        if (event.data?.peershare !== "worker-socket" || event.ports[0] == null) return;
+        event.stopImmediatePropagation();
+        relayWorkerSocket(event.data, event.ports[0]);
+      });
+      return worker;
     },
   });
 }

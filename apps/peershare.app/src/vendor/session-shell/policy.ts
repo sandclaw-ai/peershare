@@ -324,11 +324,11 @@ export function referrerPolicyFor(value: string | null): string | null {
 /** The same, for the places an HTML page says it: a `<meta name="referrer">`, `referrerpolicy=`, `rel=noreferrer`. */
 export function withOriginReferrers(html: string): string {
   return html
-    .replace(/<meta\b[^>]*\bname\s*=\s*["']?referrer["']?[^>]*>/gi, (tag) =>
+    .replace(/<meta\b[^>]{0,2048}\bname\s*=\s*["']?referrer["']?[^>]{0,2048}>/gi, (tag) =>
       tag.replace(/(\bcontent\s*=\s*["']?)no-referrer\b/i, "$1strict-origin-when-cross-origin"),
     )
     .replace(/(\breferrerpolicy\s*=\s*["']?)no-referrer\b/gi, "$1strict-origin-when-cross-origin")
-    .replace(/(<(?:a|area|form)\b[^>]*\brel\s*=\s*)(["'])([^"']*)\2/gi, (whole, head: string, quote: string, rel: string) =>
+    .replace(/(<(?:a|area|form)\b[^>]{0,2048}\brel\s*=\s*)(["'])([^"']{0,512})\2/gi, (whole, head: string, quote: string, rel: string) =>
       /\bnoreferrer\b/i.test(rel)
         ? `${head}${quote}${rel.replace(/\bnoreferrer\b/gi, "").replace(/\s+/g, " ").trim()}${quote}`
         : whole,

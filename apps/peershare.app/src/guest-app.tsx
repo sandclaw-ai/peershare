@@ -11,8 +11,10 @@ import {
   type GuestSocket,
   guestFetchSlot,
   guestSocketSlot,
+  type HouseRules,
   hostSessionName,
   Join,
+  ListSharedServices,
   peershare,
   Resume,
 } from "@statewalker/peershare.share";
@@ -23,12 +25,8 @@ import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
 import { followHosts, originPairs, toHost, withAppOrigins } from "./host-sessions.js";
 import { loadInvitations, rememberInvitation } from "./invitations.js";
-import {
-  listenForMissingHosts,
-  listenForSockets,
-  type SessionFrame,
-  withSocketShim,
-} from "./socket-channel.js";
+import { withPageConfig } from "./page-rewrite.js";
+import { listenForMissingHosts, listenForSockets, type SessionFrame } from "./socket-channel.js";
 import { APP_SERVICE_KEY, openSession, randomSessionName } from "./vendor/session-shell/client.js";
 
 export function GuestApp({ config }: { config: PeerShareConfig }) {
@@ -67,6 +65,22 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
   const opening = useRef(new Set<string>());
   // Addresses each Service's page tried to reach and could not, for the Guest to ask about.
   const [detected, setDetected] = useState<Record<string, string[]>>({});
+  // Each Service's house rules as the Sharer has them now: read when a page is answered.
+  const latest = useRef<Record<string, HouseRules>>({});
+  // The catalog again, for the settings: one at a time, however many pages ask.
+  const refreshing = useRef<Promise<void> | undefined>(undefined);
+  const refreshSettings = () => {
+    refreshing.current ??= rt.commands
+      .call(ListSharedServices, undefined)
+      .promise.then((entries) => {
+        for (const entry of entries) latest.current[entry.id] = entry.rules ?? {};
+      })
+      .catch(() => {})
+      .finally(() => {
+        refreshing.current = undefined;
+      });
+    return refreshing.current;
+  };
   const opened = useRef(new Map<string, Array<{ close(): Promise<void> }>>());
 
   useEffect(() => {
@@ -148,9 +162,10 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
    * siblings from its own name.
    */
   const frameFor = (
-    service: { id: string; origins?: string[] },
+    service: { id: string; origins?: string[]; rules?: HouseRules },
     path?: string,
   ): { src?: string; srcDoc?: string } => {
+    latest.current[service.id] = service.rules ?? {};
     const origins = service.origins ?? [];
     const hosts = JSON.stringify(origins);
     const current = sessions[service.id];
@@ -169,10 +184,16 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
               {
                 key: APP_SERVICE_KEY,
                 path: "/",
-                // The WebSocket shim goes first in every page (M9).
-                handler: async (request: Request) =>
-                  followHosts(
-                    await withSocketShim(
+                // What the session's worker does to the pages: `page-rewrite.ts`. Its settings are
+                // the Sharer's, as the catalog has them NOW: a switch turned while sharing counts.
+                handler: async (request: Request) => {
+                  // A page load asks for the settings first: a switch the Sharer turned a moment
+                  // ago applies to the next page, not to the next poll of the catalog.
+                  if ((request.headers.get("accept") ?? "").includes("text/html"))
+                    await refreshSettings();
+                  const flags = latest.current[service.id];
+                  return withPageConfig(
+                    followHosts(
                       await guestFetch()(
                         service.id,
                         await toHost(
@@ -180,12 +201,20 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                           index,
                         ),
                       ),
+                      request.url,
+                      index,
+                      origins,
+                      roots,
                     ),
-                    request.url,
-                    index,
-                    origins,
-                    roots,
-                  ),
+                    {
+                      self: index,
+                      hosts: origins,
+                      patch: flags?.patch === true,
+                      stub: flags?.stubServiceWorker === true,
+                      framing: flags?.allowFraming === true,
+                    },
+                  );
+                },
               },
             ],
           }).then((session) => {

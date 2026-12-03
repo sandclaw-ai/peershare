@@ -11,7 +11,11 @@ export interface UpstreamKind {
   check(target: string): { ok: true } | { ok: false; reason: string };
   create(target: string): Upstream;
   /** The Service's WebSocket at `path` (M9). A kind without it cannot carry live connections. */
-  socket?(target: string, path: string, protocols: string[]): WebSocket;
+  /**
+   * `guest` is the proven peer id of the Guest the socket is for, when the Sharer's side knows it:
+   * a kind that keeps a cookie jar for each Guest (the proxy) needs it for the handshake.
+   */
+  socket?(target: string, path: string, protocols: string[], guest?: string): WebSocket;
 }
 
 export const upstreamKindsSlot = defineKeyedSlot<UpstreamKind>("peershare:upstream-kinds");

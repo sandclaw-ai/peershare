@@ -74,14 +74,28 @@ if (config != null && Array.isArray(config.hosts)) {
     const host = hostOf(url);
     return host < 0 ? undefined : `${originOf(host)}${tail(url)}`;
   };
-  /** The same for a ws(s) URL, which names its host by the http(s) scheme's origin. */
+  /**
+   * The same for a socket's URL: `ws:` or `wss:`, or `http:` or `https:`, which browsers accept for
+   * a WebSocket too. The host is named by the http(s) scheme's origin.
+   */
   const forSocket = (input: string | URL): string | undefined => {
     const url = parse(input);
-    if (url == null || (url.protocol !== "ws:" && url.protocol !== "wss:")) return undefined;
-    const http = new URL(url.href.replace(/^ws/, "http"));
+    if (url == null) return undefined;
+    const socket = url.protocol === "ws:" || url.protocol === "wss:";
+    if (!socket && url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    const http = socket ? new URL(url.href.replace(/^ws/, "http")) : url;
     const host = hostOf(http);
     if (host < 0) return undefined;
     return `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}${host === self ? "" : `${PREFIX}${host}`}${tail(url)}`;
+  };
+
+  // A worker's socket to another of the app's hosts: the page's shim asks which path on this
+  // session carries it (`ws-shim.ts`, "Web Workers").
+  window.__peershareSocketPath = (url: URL) => {
+    const mapped = forSocket(url.href);
+    if (mapped == null) return undefined;
+    const at = new URL(mapped);
+    return `${at.pathname}${at.search}`;
   };
 
   const nativeFetch = window.fetch.bind(window);

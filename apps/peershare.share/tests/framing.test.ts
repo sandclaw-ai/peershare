@@ -105,7 +105,7 @@ describe("a Service that forbids being framed", () => {
     expect(res.headers.get("x-frame-options")).toBe("DENY");
   });
 
-  it("allowed by the Sharer: Guests get it without the framing rules, the rest of its CSP kept", async () => {
+  it("allowed by the Sharer: the Sharer's side passes its headers through; the Guest's side lifts the rules", async () => {
     const { call, guestGets } = await setUp();
     await call(EditService, {
       id: "app",
@@ -115,11 +115,13 @@ describe("a Service that forbids being framed", () => {
     const service = (await call(GetSharer, undefined)).services[0];
     expect(service?.allowFraming).toBe(true);
     expect(service?.warnings).not.toContain("framing-refused");
+    // What reaches the Guest's side is what the app sent: taking the rules off is the Guest's
+    // side's work (`page-rewrite.ts`, with the switch from the catalog), not the Sharer's.
     const res = await guestGets();
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
     expect(res.headers.get("content-security-policy")).toBe(
-      "default-src 'self'; script-src 'self' https://analytics.example",
+      "default-src 'self'; script-src 'self' https://analytics.example; frame-ancestors 'none'",
     );
-    expect(res.headers.has("x-frame-options")).toBe(false);
     expect(await res.text()).toBe("<p>no framing</p>");
   });
 

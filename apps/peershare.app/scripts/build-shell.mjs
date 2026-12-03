@@ -5,7 +5,7 @@
  *   <outDir>/index.html          the empty-session page (every unknown path)
  *   <outDir>/relay.html          the page a parent frames to connect
  *   <outDir>/relay-sw.js         the worker (at the root: a worker's scope cannot exceed its dir)
- *   <outDir>/_shell/relay.js, ws-shim.js, url-patch.js, sw-stub.js
+ *   <outDir>/_shell/relay.js, ws-shim.js, url-patch.js, sw-stub.js, worker-shim.js
  *
  * SESSION_ZONE (e.g. s.sandclaw.ai) and PARENT_ZONE (e.g. sandclaw.ai: the page lives there or
  * one label under it) come from the environment when run as a script. Used by deploy/build.mjs
@@ -37,6 +37,8 @@ export async function buildShell(outDir, { sessionZone, parentZone }) {
     ["../../url-patch.ts", "_shell/url-patch.js"],
     // The stand-in for an app's own service worker, put in its pages when the Sharer asks.
     ["../../sw-stub.ts", "_shell/sw-stub.js"],
+    // The shim for a Web Worker's own WebSocket: put first in a worker's script.
+    ["../../worker-shim.ts", "_shell/worker-shim.js"],
   ]) {
     await build({
       root: vendor,
