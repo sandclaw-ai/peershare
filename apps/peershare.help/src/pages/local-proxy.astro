@@ -1,5 +1,6 @@
 ---
 import extension from "../../../../chrome-extension/package.json";
+import { PROXY_VERSION } from "../../../peershare.app/proxy/version.ts";
 import Docs from "../layouts/Docs.astro";
 import { u } from "../lib/url.ts";
 ---
@@ -22,6 +23,13 @@ import { u } from "../lib/url.ts";
   </p>
 
   <h2>Start it</h2>
+  <p>
+    The latest proxy is <strong>{PROXY_VERSION}</strong>
+    (<a href="https://peershare.sandclaw.ai/proxy/CHANGELOG.txt">what's new</a>). The launcher
+    below always fetches the latest; a proxy that is already running keeps its old version until
+    you stop it and run the launcher again. The Local proxy card and “Requests per host” show
+    which version is running.
+  </p>
   <pre><code>curl -fsSL https://peershare.sandclaw.ai/proxy/peershare-proxy.sh | sh</code></pre>
   <p>
     The launcher downloads the proxy (one file) into <code>~/.cache/peershare/</code> and runs it
@@ -98,6 +106,11 @@ import { u } from "../lib/url.ts";
     <em>Browser extension connected</em>. It follows the proxy's rules: it answers only the
     PeerShare page and pages on your computer, and reaches only <code>localhost</code> and private
     or Tailscale addresses.
+  </p>
+  <p>
+    The latest extension is <strong>{extension.version}</strong>. It is a different program from
+    the proxy and has its own version numbers; it can do less than the proxy (see below). For a
+    service that signs people in with cookies, use the proxy.
   </p>
   <p>Until it is in the Chrome Web Store, install it by hand:</p>
   <ol>

@@ -40,7 +40,7 @@ import { WebSocketServer } from "ws";
 import { GuestJars } from "../proxy/cookie-jar.ts";
 import { listenWithSockets } from "../proxy/listen.ts";
 import { ownPageFetch } from "../proxy/own-page.ts";
-import { withDecodedBodies, withJars } from "../proxy/proxy.ts";
+import { withDecodedBodies, withJars, withVersion } from "../proxy/proxy.ts";
 
 const { values } = parseArgs({
   options: {
@@ -214,15 +214,17 @@ const token = randomBytes(32).toString("base64url");
 // One set of jars for HTTP and for the sockets' handshakes, as in the proxy itself.
 const jars = values["no-cookie-jars"] ? undefined : new GuestJars();
 const bridge = await listenWithSockets(
-  withDecodedBodies(
-    withJars(
-      !values["no-cookie-jars"],
-      createBridge({
-        token,
-        allowedOrigins: [pageOrigin],
-        ...(values["keep-origin"] ? {} : { fetchImpl: ownPageFetch() }),
-      }),
-      jars,
+  withVersion(
+    withDecodedBodies(
+      withJars(
+        !values["no-cookie-jars"],
+        createBridge({
+          token,
+          allowedOrigins: [pageOrigin],
+          ...(values["keep-origin"] ? {} : { fetchImpl: ownPageFetch() }),
+        }),
+        jars,
+      ),
     ),
   ),
   { port: Number(values["bridge-port"]), jars, keepOrigin: Boolean(values["keep-origin"]) },

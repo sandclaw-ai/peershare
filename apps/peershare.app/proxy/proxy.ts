@@ -11,8 +11,9 @@ import { ownPageFetch } from "./own-page.ts";
 
 export const HUB = "https://peershare.sandclaw.ai";
 
-/** The proxy's own version; each release has an entry in `CHANGELOG.txt`, next to this file. */
-export const PROXY_VERSION = "0.4.1";
+import { PROXY_VERSION } from "./version.ts";
+
+export { PROXY_VERSION };
 
 declare const __PEERSHARE_PROXY_COMMIT__: string | undefined;
 /** The git commit it was built from (scripts/build-proxy.mjs); "dev" when run from source. */
