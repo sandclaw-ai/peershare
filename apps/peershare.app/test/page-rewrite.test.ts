@@ -210,17 +210,25 @@ describe("a hostile page cannot make the rewrite slow", () => {
     fn();
     return performance.now() - start;
   };
-  const MB = 1_000_000;
+  const KB = 1_000;
 
+  // What matters is HOW THE TIME GROWS, not how fast a machine is: four times the input may take
+  // about four times as long (linear), never sixteen (quadratic). A slow CI runner passes; a rewrite
+  // that rescans from every start does not. The absolute cap is only a backstop.
   it.each([
-    ["unterminated tags", "<img ".repeat(MB / 5)],
-    ["unterminated style blocks", "<style>a".repeat(MB / 8)],
-    ["unterminated attributes", '<link rel="stylesheet" href="'.repeat(MB / 30)],
-    ["a long run of whitespace", `<img src${" ".repeat(MB)}=`],
-    ["nested open brackets", "<".repeat(MB)],
-    ["many head-like starts", "<head ".repeat(MB / 6)],
-  ])("passes %s in about one pass", (_, hostile) => {
-    expect(time(() => transformHtml(hostile, config({ patch: true })))).toBeLessThan(1_500);
+    ["unterminated tags", (n: number) => "<img ".repeat(n / 5)],
+    ["unterminated style blocks", (n: number) => "<style>a".repeat(n / 8)],
+    ["unterminated attributes", (n: number) => '<link rel="stylesheet" href="'.repeat(n / 30)],
+    ["a long run of whitespace", (n: number) => `<img src${" ".repeat(n)}=`],
+    ["nested open brackets", (n: number) => "<".repeat(n)],
+    ["many head-like starts", (n: number) => "<head ".repeat(n / 6)],
+  ])("passes %s in about one pass", (_, make) => {
+    const run = (n: number) => time(() => transformHtml(make(n), config({ patch: true })));
+    run(50 * KB); // warm-up: the first run pays for compiling
+    const small = Math.max(run(250 * KB), 25);
+    const large = run(1_000 * KB);
+    expect(large / small).toBeLessThan(9);
+    expect(large).toBeLessThan(15_000);
   });
 });
 
