@@ -103,6 +103,56 @@ import { u } from "../lib/url.ts";
     </tbody>
   </table>
 
+  <h2 id="who-said-no">A 403 in a shared page: who said no?</h2>
+  <p>
+    Several different things can answer <code>403</code> to a page that is shared, and each needs
+    another fix. Open the request in the browser's network tab and read its <strong>response body
+    and headers</strong> against this list. <code>login-diagnosis.test.ts</code> in the PeerShare
+    repository runs one login through each route and prints which one says what.
+  </p>
+  <table>
+    <thead><tr><th>You see</th><th>Who said no</th><th>What to do</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>"Open this session from its app", header <code>x-peershare-refusal</code></td>
+        <td>PeerShare's own session: it could not tell the page load came from the app</td>
+        <td>Update PeerShare. A page sending <code>Referrer-Policy: no-referrer</code> was refused
+        before; it no longer is. If it still is, send the request's headers</td>
+      </tr>
+      <tr>
+        <td>The app's own text, mentioning a cookie, a session or "expired"</td>
+        <td>The app: a cookie it set did not come back</td>
+        <td>Use the local proxy, not the browser extension: only the proxy keeps a cookie jar for
+        each guest (<em>Use the proxy instead of the extension</em> on the Local proxy card)</td>
+      </tr>
+      <tr>
+        <td>The app's own text, mentioning the origin, the referer or "CSRF"</td>
+        <td>The app: it saw the request as another site's</td>
+        <td>Use the proxy, from version 0.3.0, without <code>--keep-origin</code>: it rewrites
+        <code>Origin</code>, <code>Referer</code> and <code>Sec-Fetch-Site</code> to the app's own
+        (<a href={u("/security#own-page")}>what that costs</a>). The extension does not</td>
+      </tr>
+      <tr>
+        <td>The login page appears at the shop's address, and its links 404 or 403</td>
+        <td>The route followed the shop's redirect to the login page itself</td>
+        <td>The browser extension cannot see a redirect. Use the local proxy for an app whose login
+        is on another host</td>
+      </tr>
+      <tr>
+        <td><code>x-peershare-bridge: target-forbidden</code></td>
+        <td>The proxy or the extension: the address is not one it may reach</td>
+        <td>Only this computer, your network and <code>*.localhost</code> names; a public address
+        needs "Any URL, through the browser extension"</td>
+      </tr>
+      <tr>
+        <td>Anything else</td>
+        <td>The app or a service in front of it</td>
+        <td>Run the same request from the sharer's computer with <code>curl</code>: if it also
+        answers 403 there, it is not PeerShare</td>
+      </tr>
+    </tbody>
+  </table>
+
   <h2>Still stuck</h2>
   <p>
     PeerShare is open source:

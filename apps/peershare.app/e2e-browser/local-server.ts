@@ -22,12 +22,12 @@ export interface LocalPeerShare {
   stop(): void;
 }
 
-export async function startLocalPeerShare(): Promise<LocalPeerShare> {
+export async function startLocalPeerShare(extraArgs: string[] = []): Promise<LocalPeerShare> {
   await promisify(execFile)("node", [resolve(local, "build.mjs")]);
   const port = await freePorts(3);
   const server: ChildProcess = spawn(
     "node",
-    [resolve(local, "serve.mjs"), "--port", `${port}`, "--bridge-port", "0"],
+    [resolve(local, "serve.mjs"), "--port", `${port}`, "--bridge-port", "0", ...extraArgs],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
   const sharerUrl = await new Promise<URL>((ok, fail) => {
