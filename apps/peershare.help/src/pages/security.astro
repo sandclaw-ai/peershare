@@ -197,6 +197,25 @@ import { u } from "../lib/url.ts";
     service refuses to be embedded, and nothing else changes.
   </p>
 
+  <h3>An app's own hosts may frame each other, with no switch</h3>
+  <p>
+    An app that signs people in through a second address (a login host) often loads a hidden
+    frame of it, to ask whether the person is still signed in (<code>keycloak-js</code> does).
+    For a guest, each of the app's addresses is a session of its own, so that frame is a session
+    framed by a sibling session of the <strong>same service and the same guest</strong>. The
+    guest's browser admits exactly that: when the page that frames a session is another session
+    of the same service (the browser sets the referrer, and a page cannot forge it), the app's
+    <code>X-Frame-Options</code> and <code>frame-ancestors</code> are not applied to that frame,
+    and the session adds the framing page's origin to its own <code>frame-ancestors</code>.
+    Nothing else may frame it. The app's own page frames the app's own login page: the guest
+    could always have opened both.
+  </p>
+  <p>
+    The page script also changes what such frames tell each other: a message to the app's
+    address is sent to that address's session, and a message from another of the app's sessions
+    says it comes from the app's address, which is what the app checks.
+  </p>
+
   <h3>What "Show it even if it forbids embedding" does</h3>
   <p>
     The switch is in each service's settings, off until you turn it on. It is a <strong>house

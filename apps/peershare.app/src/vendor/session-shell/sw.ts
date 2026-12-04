@@ -25,11 +25,13 @@ import {
   withoutPageHeader,
   withWorkerShim,
 } from "../../page-rewrite.js";
+import { withoutFramingRules } from "@statewalker/peershare.share/framing";
 import { sessionErrorPage } from "./errors.js";
 import {
   canRegisterService,
   frameAncestorsFor,
   isShellPath,
+  isSiblingSession,
   navigationAllowed,
   referrerPolicyFor,
   withFrameAncestors,
@@ -99,6 +101,23 @@ function withPageSettings(response: Response, request: Request): Response {
   return request.destination === "worker" ? withWorkerShim(processed) : processed;
 }
 
+/**
+ * PEERSHARE EDIT: the origin of the page that frames this answer, when it is another session of
+ * the SAME Service (`<name>-h1` framed by `<name>`: a login host's hidden iframe). The browser
+ * sets the referrer of a frame's request, and a page cannot forge it. Such a frame is admitted:
+ * its parent is the app's own page, for this Guest, so the app's own `X-Frame-Options` and
+ * `frame-ancestors` (which name the app's addresses, never a session) have nothing to protect.
+ */
+function framingSibling(request: Request): string | undefined {
+  if (request.destination !== "iframe" && request.destination !== "frame") return undefined;
+  try {
+    const parent = new URL(request.referrer).origin;
+    return isSiblingSession(parent, self.location.origin) ? parent : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 startRelayServiceWorker(self, {
   // A root mount claims every path, so the shell's own files must be reserved
   // from it or the session cannot bootstrap at all.
@@ -112,11 +131,14 @@ startRelayServiceWorker(self, {
   // A live app keeps its session; a second relay page cannot take it over.
   takeover: "first-wins",
   // Page processing first (it may take the app's frame rules off), then the shell's own.
-  decorateResponse: (response, request) =>
-    withReferrerPolicy(
+  decorateResponse: (response, request) => {
+    const sibling = framingSibling(request);
+    const page = withPageSettings(sessionErrorPage(response, request) ?? response, request);
+    return withReferrerPolicy(
       withFrameAncestors(
-        withPageSettings(sessionErrorPage(response, request) ?? response, request),
-        FRAME_ANCESTORS,
+        sibling != null ? withoutFramingRules(page) : page,
+        sibling != null ? `${FRAME_ANCESTORS} ${sibling}` : FRAME_ANCESTORS,
       ),
-    ),
+    );
+  },
 });

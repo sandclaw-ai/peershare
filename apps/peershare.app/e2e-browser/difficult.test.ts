@@ -273,6 +273,10 @@ describe("the Difficult App, shared", () => {
       extraHost: true,
     });
     await check("oidc redirect", ["oidc-redirect"], { ...NONE, extraHost: true });
+    // A login host's hidden iframe (keycloak-js): needs its address and origins rewritten, but not
+    // the framing flag: a share's own hosts may frame one another.
+    await check("login iframe: no patch", ["login-iframe"], { ...NONE, extraHost: true });
+    await check("login iframe", ["login-iframe"], { ...NONE, extraHost: true, patch: true });
     // 4. Everything, with the patch.
     const all: Flags = { extraHost: true, patch: true, allowFraming: true, stubWorker: false };
     await check("calls to login host", ["fetch-other", "ws-other"], all);

@@ -300,6 +300,30 @@ const checks = {
     const answer = await pingSocket(`${cfg.apiOrigin.replace(/^http/, "ws")}/live`);
     return `backend answered, socket ${answer}`;
   },
+  "login-iframe": async () => {
+    const frame = document.createElement("iframe");
+    frame.hidden = true;
+    // As keycloak-js does: the address is set from a script, to the login host's own.
+    frame.setAttribute("src", `${cfg.authOrigin}/session-frame`);
+    const reply = new Promise((resolve) => {
+      addEventListener("message", (e) => {
+        if (e.source === frame.contentWindow) resolve({ origin: e.origin, data: String(e.data) });
+      });
+    });
+    const loaded = new Promise((resolve, reject) => {
+      frame.onload = resolve;
+      frame.onerror = () => reject(new Error("the frame did not load"));
+    });
+    document.body.append(frame);
+    await loaded;
+    // The message goes to the login host's origin: to any other, the browser drops it.
+    frame.contentWindow.postMessage("ping", cfg.authOrigin);
+    const got = await reply;
+    if (got.data !== "pong") throw new Error(`the frame said: ${got.data}`);
+    if (got.origin !== cfg.authOrigin)
+      throw new Error(`the answer came from ${got.origin}, not ${cfg.authOrigin}`);
+    return "the frame answered, from the login host's own origin";
+  },
   "no-referrer": async () => {
     // Only arranged here: the test clicks the link and submits the form, then looks where it landed.
     if (!document.getElementById("rel-link")) throw new Error("no link");

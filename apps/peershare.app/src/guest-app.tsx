@@ -19,7 +19,7 @@ import {
   kindOf,
   ListSharedServices,
   OPEN_CAPACITY,
-  pathOnly,
+  pathWithQuery,
   peershare,
   Resume,
   shortType,
@@ -230,7 +230,9 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                     service: service.id,
                     host: hostLabel(origins[index], request.url),
                     method: request.method,
-                    path: pathOnly(new URL(request.url).pathname),
+                    path: pathWithQuery(
+                      `${new URL(request.url).pathname}${new URL(request.url).search}`,
+                    ),
                   };
                   const accept = request.headers.get("accept");
                   let answer: Response;
@@ -280,7 +282,7 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                     ...(answer.status >= 300 &&
                     answer.status < 400 &&
                     answer.headers.has("location")
-                      ? { redirect: pathOnly(answer.headers.get("location") as string) }
+                      ? { redirect: pathWithQuery(answer.headers.get("location") as string) }
                       : {}),
                     ...(answer.headers.get("x-peershare-refusal") != null
                       ? { note: answer.headers.get("x-peershare-refusal") as string }

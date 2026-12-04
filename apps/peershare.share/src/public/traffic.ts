@@ -6,8 +6,10 @@
  * what reached the app (`sharer.manager.ts`). They are the two ends of one request: the Guest's
  * log says "asked for `/x` at `auth.x.localhost`, got 403", the Sharer's says what the app said.
  *
- * Nothing secret goes in: the path without its query (a query carries codes and tokens), no
- * headers, no bodies, no cookies, no names of guests.
+ * What goes in: the address as asked, query included (a login that fails on its `state` or `code`
+ * is read from them), the status, the times. What does not: headers, bodies, cookie values (names
+ * only), names of guests. A query can carry a code or a token: the list is the Sharer's and the
+ * Guest's own, and is shown or copied only when one of them asks for it.
  */
 
 /** What a request was for: the symbol it gets in the list. */
@@ -99,9 +101,9 @@ export interface TrafficEntry {
   size?: number;
   /** The answer's content type, short (`html`, `json`, `png`). */
   type?: string;
-  /** Where a redirect led, host and path only. */
+  /** Where a redirect led: host, path and query. */
   redirect?: string;
-  /** The path, without its query. */
+  /** The address as asked: path and query. */
   path: string;
   /** The status, or 0 when the request failed before an answer. */
   status: number;
@@ -153,16 +155,19 @@ export interface TrafficLog {
 export const USUAL_CAPACITY = 500;
 export const OPEN_CAPACITY = 2000;
 
-const MAX_PATH = 200;
+const MAX_PATH = 400;
 const RECENT_PER_HOST = 25;
 
 export const failed = (status: number): boolean => status === 0 || status >= 400;
 
-/** A path as it is kept: no query, no fragment, not longer than a line. */
-export function pathOnly(raw: string): string {
-  const cut = raw.search(/[?#]/);
-  const path = cut < 0 ? raw : raw.slice(0, cut);
-  return path.length > MAX_PATH ? `${path.slice(0, MAX_PATH)}…` : path;
+/**
+ * An address as it is kept in the list: path, query and fragment, as a request had them (a login
+ * that fails on its `state` or `code` is read from them), not longer than a line. The list holds
+ * what the Sharer's side served and is never sent anywhere by itself, but "Copy log" puts it on the
+ * clipboard: a one-time code in it is spent, and a long-lived token in a query is not the list's to hide.
+ */
+export function pathWithQuery(raw: string): string {
+  return raw.length > MAX_PATH ? `${raw.slice(0, MAX_PATH)}…` : raw;
 }
 
 /**
@@ -306,7 +311,7 @@ export function createTraffic(
 
 /**
  * The detailed log as text, one line per request, oldest first, for a message or a bug report: what
- * is shown in the dialog, with the facts about where it comes from on top. Paths without queries,
+ * is shown in the dialog, with the facts about where it comes from on top. Addresses with their queries,
  * cookie NAMES only.
  */
 export function formatLog(

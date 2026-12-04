@@ -5,7 +5,7 @@ import {
   formatLog,
   kindOf,
   OPEN_CAPACITY,
-  pathOnly,
+  pathWithQuery,
   shortType,
   USUAL_CAPACITY,
 } from "../src/public/traffic.js";
@@ -34,9 +34,9 @@ describe("the traffic log", () => {
     expect(hosts[1]).toMatchObject({ requests: 3, failures: 0 });
   });
 
-  it("keeps no query, fragment or very long path", () => {
-    expect(pathOnly("/cb?code=secret&state=s#t")).toBe("/cb");
-    expect(pathOnly(`/${"a".repeat(500)}`).length).toBeLessThan(210);
+  it("keeps path, query and fragment, and cuts a very long address", () => {
+    expect(pathWithQuery("/cb?code=abc&state=s#t")).toBe("/cb?code=abc&state=s#t");
+    expect(pathWithQuery(`/${"a".repeat(500)}`).length).toBeLessThan(410);
   });
 
   it("drops the oldest beyond its capacity, and clears", () => {
@@ -175,7 +175,7 @@ describe("the detailed log as text", () => {
           service: "Shop",
           host: "auth.x.localhost",
           method: "POST",
-          path: "/login-actions/authenticate",
+          path: "/login-actions/authenticate?session_code=abc&tab_id=7",
           status: 400,
           ms: 61,
           kind: "page",
@@ -217,10 +217,9 @@ describe("the detailed log as text", () => {
     ]);
     expect(text).toContain("12:00:00.123  POST  400");
     expect(text).toContain(
-      "auth.x.localhost  /login-actions/authenticate  [html 120 B]  cookies: sent sso  (no restart cookie)",
+      "auth.x.localhost  /login-actions/authenticate?session_code=abc&tab_id=7  [html 120 B]  cookies: sent sso  (no restart cookie)",
     );
     expect(text).toContain("-> shop.x.localhost/");
     expect(text).toContain("no answer");
-    expect(text).not.toContain("?");
   });
 });

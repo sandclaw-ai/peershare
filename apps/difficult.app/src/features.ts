@@ -161,6 +161,12 @@ export const FEATURES = {
     why: "Any of those gates can answer 403: which one it was tells which part of the route fails (the diagnosis in login-diagnosis.test.ts).",
     needs: { extraHost: true, patch: true },
   },
+  "login-iframe": {
+    title:
+      "A hidden iframe of the login host, made by a script, that talks to its parent by postMessage and checks who is asking (keycloak-js's login-status and 3rd-party-cookie checks)",
+    why: "The frame's address is the login host's real one (unreachable for a Guest); and once it loads, each side compares the other's origin with the app's own addresses, not with a Guest's session origins. Its page also allows only the app's own shop to frame it.",
+    needs: { extraHost: true, patch: true },
+  },
   "no-referrer": {
     title:
       "Pages that send Referrer-Policy: no-referrer (Keycloak does), with links and forms inside them",

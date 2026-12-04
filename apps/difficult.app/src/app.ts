@@ -371,6 +371,27 @@ export async function startDifficultApp(options: DifficultAppOptions = {}): Prom
         .end();
     }
     if (url.pathname.startsWith(KC_BASE)) return keycloakLike(req, res, url);
+    // Keycloak's login-status iframe: framed by the clients' pages only, and it answers a
+    // message from them, after checking the sender is one of them.
+    if (url.pathname === "/session-frame")
+      return send(
+        res,
+        200,
+        `<!doctype html><title>session frame</title><body data-parent="${shopOrigin()}"><script src="/frame.js"></script>`,
+        "text/html; charset=utf-8",
+        { "content-security-policy": `frame-ancestors ${shopOrigin()}` },
+      );
+    if (url.pathname === "/frame.js")
+      return send(
+        res,
+        200,
+        `const parent = document.body.dataset.parent;
+addEventListener("message", (e) => {
+  if (e.origin !== parent) return void e.source?.postMessage("refused: the sender is " + e.origin, "*");
+  e.source.postMessage("pong", e.origin);
+});`,
+        "text/javascript",
+      );
     if (url.pathname === "/oidc/auth") {
       // The redirect_uri must be the one this client is registered with, as a login server checks.
       const redirect = url.searchParams.get("redirect_uri") ?? "";

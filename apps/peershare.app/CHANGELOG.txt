@@ -6,6 +6,26 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.21.0 — 2026-12-04 — Hidden login frames (keycloak-js) and queries in the request log
+
+  Fixed
+  - A login loop with keycloak-js: it makes a hidden iframe of the login host for its login-status
+    and 3rd-party-cookie checks, waits 10 s for a message, gives up, and logs in again. Now, for a
+    share with "Fix links and live connections" on:
+    * an iframe a script makes (or the page's markup has) for another of the app's hosts is set to
+      that host's own session, like a link;
+    * a share's own sessions may frame each other (the app's X-Frame-Options and frame-ancestors
+      do not apply to that frame; the session admits exactly the framing session);
+    * `postMessage` between such frames: a target origin naming an app address goes to that
+      address's session, and `event.origin` of a message from another of the app's sessions says
+      the app's address (`event.source` and `frame.contentWindow` stay equal).
+    The Difficult App has the check (`login-iframe`), and the matrix test holds it.
+
+  Changed
+  - The request logs keep the query string and fragment of each address, and of a redirect's
+    target (`/callback?state=…&code=…`): a login that fails on them is read from them. They can
+    hold a one-time code or a token, and "Copy log" puts them on the clipboard.
+
 0.20.0 — 2026-12-04 — Logins and live connections through the extension
 
   Added

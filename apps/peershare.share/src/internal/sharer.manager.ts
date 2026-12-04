@@ -21,7 +21,13 @@ import { type DiagnosticsLog, noLog } from "../public/diagnostics.js";
 import type { UpstreamKind } from "../public/extension-points.js";
 import { refusesFraming } from "../public/framing.js";
 import { hostOrigins, splitHostPath } from "../public/hosts.js";
-import { createTraffic, kindOf, pathOnly, shortType, type TrafficLog } from "../public/traffic.js";
+import {
+  createTraffic,
+  kindOf,
+  pathWithQuery,
+  shortType,
+  type TrafficLog,
+} from "../public/traffic.js";
 import {
   type HostCheck,
   type HostRequest,
@@ -440,7 +446,7 @@ export class SharerManager {
             host,
             method: "WS",
             kind: "socket" as const,
-            path: pathOnly(rest),
+            path: pathWithQuery(rest),
             ms: 0,
           };
           const log = this.traffic(s.id);
@@ -501,7 +507,7 @@ export class SharerManager {
         service: service.name,
         host: URL.canParse(target) ? new URL(target).host : target,
         method: request.method,
-        path: pathOnly(path),
+        path: pathWithQuery(`${path}${url.search}`),
       };
       try {
         const response = await this.upstreamOf({ ...service, target })(forward);
@@ -608,9 +614,9 @@ export class SharerManager {
 function redirectTo(location: string, base: string): string {
   try {
     const url = new URL(location, base);
-    return `${url.host}${url.pathname}`;
+    return `${url.host}${url.pathname}${url.search}${url.hash}`;
   } catch {
-    return location.split("?")[0] ?? location;
+    return location;
   }
 }
 

@@ -15,6 +15,13 @@
  *   - a NAVIGATION (link, form, window.open, location) goes to the host's own session origin,
  *     which a page finds from its own name (`<name>`, `<name>-h1`… in one zone).
  *
+ * FRAMES AND MESSAGES. A frame a script makes for another of the app's hosts (keycloak-js's login
+ * status check) is set to that host's own session origin, like a link. What the two pages say to
+ * each other by `postMessage` names origins: the app's own addresses. Here, a message TO an app
+ * address is sent to that host's session origin, and a message FROM another host's session
+ * origin says it comes from the app's address, as the app expects. A message from this page's
+ * own origin keeps it (`location.origin`, which is what a page compares it with).
+ *
  * It runs after the WebSocket shim (`ws-shim.ts`), which handles sockets to this origin.
  * Elements a script makes (a stylesheet link, an image) get their address changed as it is set;
  * the app's CSS and HTML are rewritten on the Sharer's side (`rewrite-hosts.ts`).
@@ -158,6 +165,18 @@ if (config != null && Array.isArray(config.hosts)) {
       },
     });
   };
+  /** The same for an address the page NAVIGATES to (a frame), not one it calls. */
+  function wrapNavigationSetter(proto: object, property: string) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, property);
+    if (descriptor?.set == null) return;
+    const set = descriptor.set;
+    Object.defineProperty(proto, property, {
+      ...descriptor,
+      set(this: unknown, value: string) {
+        set.call(this, forPage(String(value)) ?? value);
+      },
+    });
+  }
   wrapSetter(HTMLImageElement.prototype, "src");
   wrapSetter(HTMLScriptElement.prototype, "src");
   wrapSetter(HTMLLinkElement.prototype, "href");
@@ -166,12 +185,129 @@ if (config != null && Array.isArray(config.hosts)) {
   wrapSetter(HTMLVideoElement.prototype, "poster");
   wrapSetter(HTMLTrackElement.prototype, "src");
   wrapSetter(HTMLEmbedElement.prototype, "src");
+  // Frames: the address of an iframe a script makes is set to its host's session origin, before
+  // the frame is in the page (it starts loading as soon as it has an address).
+  wrapNavigationSetter(HTMLIFrameElement.prototype, "src");
+  const FRAMES = new Set(["iframe", "frame"]);
   const nativeSetAttribute = Element.prototype.setAttribute;
   Element.prototype.setAttribute = function (this: Element, name: string, value: string) {
-    const watched = subresource[this.localName];
-    const text = watched?.includes(name.toLowerCase()) ? (forCall(String(value)) ?? value) : value;
+    const attribute = name.toLowerCase();
+    let text = value;
+    if (FRAMES.has(this.localName) && attribute === "src") text = forPage(String(value)) ?? value;
+    else if (subresource[this.localName]?.includes(attribute))
+      text = forCall(String(value)) ?? value;
     return nativeSetAttribute.call(this, name, text);
   };
+
+  // Messages between frames of the app's hosts (see the top of this file).
+  const sessionToApp = new Map<string, string>();
+  hosts.forEach((app, index) => {
+    if (index !== self && app !== "") sessionToApp.set(originOf(index), app);
+  });
+  const appToSession = (origin: unknown): string | undefined => {
+    if (typeof origin !== "string") return undefined;
+    const host = hosts.indexOf(origin);
+    return host < 0 ? undefined : originOf(host);
+  };
+  /** The second argument of `postMessage` (a target origin, or options with one), mapped. */
+  const targetFor = (second: unknown): unknown => {
+    if (typeof second === "string") return appToSession(second) ?? second;
+    if (second != null && typeof second === "object" && "targetOrigin" in second) {
+      const options = second as { targetOrigin?: unknown };
+      const mapped = appToSession(options.targetOrigin);
+      if (mapped != null) return { ...options, targetOrigin: mapped };
+    }
+    return second;
+  };
+  // A window of this page's own origin has the prototype's method...
+  const nativePostMessage = Window.prototype.postMessage;
+  Window.prototype.postMessage = function (
+    this: Window,
+    message: unknown,
+    second?: unknown,
+    ...rest: unknown[]
+  ) {
+    return (nativePostMessage as (...a: unknown[]) => void).call(
+      this,
+      message,
+      targetFor(second),
+      ...rest,
+    );
+  } as typeof Window.prototype.postMessage;
+
+  // ...but a window of ANOTHER origin (a login host's frame, which is another session) answers with
+  // a function of its own that no prototype reaches. So the references a page gets to such windows
+  // (a frame's `contentWindow`, `parent`, `opener`, a message's `source`) are one wrapper per window,
+  // the same each time (so `event.source === frame.contentWindow` still holds), that maps the target.
+  const wrappers = new WeakMap<object, Window>();
+  const crossOrigin = (win: Window): boolean => {
+    try {
+      void win.document;
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const wrapWindow = <T extends Window | null>(win: T): T => {
+    if (win == null || !crossOrigin(win)) return win;
+    let wrapper = wrappers.get(win);
+    if (wrapper == null) {
+      const made: Window = new Proxy(win, {
+        get(target, property) {
+          if (property === "postMessage")
+            return (message: unknown, second?: unknown, ...rest: unknown[]) =>
+              (target.postMessage as (...a: unknown[]) => void).call(
+                target,
+                message,
+                targetFor(second),
+                ...rest,
+              );
+          if (property === "window" || property === "self" || property === "frames") return made;
+          const value = Reflect.get(target, property);
+          if (property === "parent" || property === "top" || property === "opener")
+            return wrapWindow(value as Window | null);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+        set(target, property, value) {
+          return Reflect.set(target, property, value);
+        },
+      });
+      wrappers.set(win, made);
+      wrapper = made;
+    }
+    return wrapper as T;
+  };
+  const wrapGetter = (proto: object, property: string) => {
+    const get = Object.getOwnPropertyDescriptor(proto, property)?.get;
+    if (get == null) return;
+    Object.defineProperty(proto, property, {
+      ...Object.getOwnPropertyDescriptor(proto, property),
+      get(this: unknown) {
+        return wrapWindow(get.call(this) as Window | null);
+      },
+    });
+  };
+  wrapGetter(HTMLIFrameElement.prototype, "contentWindow");
+  wrapGetter(MessageEvent.prototype, "source");
+  for (const property of ["parent", "opener"]) {
+    try {
+      const own = Object.getOwnPropertyDescriptor(window, property);
+      if (own?.get != null && own.configurable) wrapGetter(window, property);
+    } catch {
+      // Not redefinable in this browser: a page that uses it keeps the unwrapped window.
+    }
+  }
+  const originGetter = Object.getOwnPropertyDescriptor(MessageEvent.prototype, "origin")?.get;
+  if (originGetter != null) {
+    Object.defineProperty(MessageEvent.prototype, "origin", {
+      configurable: true,
+      enumerable: true,
+      get(this: MessageEvent) {
+        const real = originGetter.call(this) as string;
+        return sessionToApp.get(real) ?? real;
+      },
+    });
+  }
 
   const nativeOpen = window.open.bind(window);
   window.open = (url?: string | URL, ...rest: [string?, string?]) =>
@@ -210,9 +346,13 @@ if (config != null && Array.isArray(config.hosts)) {
     } else if (element instanceof HTMLFormElement) {
       const to = forPage(element.action);
       if (to != null) element.action = to;
+    } else if (element instanceof HTMLIFrameElement) {
+      // A frame written in the page's markup (one a script makes is done as its address is set).
+      const to = forPage(element.src);
+      if (to != null) element.src = to;
     }
   };
-  const NAVIGATIONS = "a[href], area[href], form[action]";
+  const NAVIGATIONS = "a[href], area[href], form[action], iframe[src]";
   const scan = (root: Element | Document) => {
     if (root instanceof Element && root.matches(NAVIGATIONS)) rewriteNavigation(root);
     for (const found of root.querySelectorAll(NAVIGATIONS)) rewriteNavigation(found);
@@ -226,7 +366,7 @@ if (config != null && Array.isArray(config.hosts)) {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["href", "action"],
+    attributeFilter: ["href", "action", "src"],
   });
   document.addEventListener("DOMContentLoaded", () => scan(document), { once: true });
   const nativeSubmit = HTMLFormElement.prototype.submit;
