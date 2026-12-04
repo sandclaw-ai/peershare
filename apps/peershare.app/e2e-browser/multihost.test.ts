@@ -200,6 +200,12 @@ describe("a service with two hosts", () => {
         // The cookie symbol is there for the requests that had cookies.
         expect(await list.getByRole("img", { name: "cookies" }).count()).toBeGreaterThan(0);
       }
+      // Copy log gives every shown request, one line each (the clipboard may be refused: then it is shown).
+      await dialog.getByRole("button", { name: "Copy log" }).click();
+      await dialog
+        .getByRole("button", { name: "Copied" })
+        .or(dialog.getByLabel("Summary, as text"))
+        .waitFor({ timeout: 5_000 });
       // Clear empties this share's list (it then fills again from the next request, so only check it shrinks).
       const before = await list.getByRole("listitem").count();
       await dialog.getByRole("button", { name: "Clear" }).click();

@@ -303,3 +303,41 @@ export function createTraffic(
     },
   };
 }
+
+/**
+ * The detailed log as text, one line per request, oldest first, for a message or a bug report: what
+ * is shown in the dialog, with the facts about where it comes from on top. Paths without queries,
+ * cookie NAMES only.
+ */
+export function formatLog(
+  entries: readonly TrafficEntry[],
+  info: Record<string, string> = {},
+  header?: string,
+): string {
+  const lines: string[] = [];
+  if (header != null) lines.push(header);
+  for (const [k, v] of Object.entries(info)) lines.push(`${k}: ${v}`);
+  lines.push(`${entries.length} requests`, "");
+  for (const e of entries) {
+    const time = new Date(e.at).toISOString().slice(11, 23);
+    const status = e.status === 0 ? "no answer" : String(e.status);
+    const parts = [
+      time,
+      e.method.padEnd(4),
+      status.padEnd(9),
+      `${e.ms} ms`.padStart(7),
+      (e.kind ?? "other").padEnd(6),
+      e.host,
+      e.path,
+    ];
+    if (e.type != null || e.size != null)
+      parts.push(
+        `[${[e.type, e.size != null ? `${e.size} B` : undefined].filter(Boolean).join(" ")}]`,
+      );
+    if (e.redirect != null) parts.push(`-> ${e.redirect}`);
+    if (e.cookies != null) parts.push(`cookies: ${e.cookies}`);
+    if (e.note != null) parts.push(`(${e.note})`);
+    lines.push(parts.join("  "));
+  }
+  return lines.join("\n");
+}

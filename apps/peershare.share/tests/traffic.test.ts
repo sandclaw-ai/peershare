@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createTraffic,
   describeBrowser,
+  formatLog,
   kindOf,
   OPEN_CAPACITY,
   pathOnly,
@@ -162,5 +163,64 @@ describe("how much is kept", () => {
     const kept = log.snapshot().entries;
     expect(kept).toHaveLength(USUAL_CAPACITY);
     expect(kept.at(-1)?.path).toBe("/1199");
+  });
+});
+
+describe("the detailed log as text", () => {
+  it("has the facts on top and one line per request, with cookies, redirects and notes", () => {
+    const text = formatLog(
+      [
+        {
+          at: Date.UTC(2026, 0, 1, 12, 0, 0, 123),
+          service: "Shop",
+          host: "auth.x.localhost",
+          method: "POST",
+          path: "/login-actions/authenticate",
+          status: 400,
+          ms: 61,
+          kind: "page",
+          type: "html",
+          size: 120,
+          cookies: "sent sso",
+          note: "no restart cookie",
+        },
+        {
+          at: Date.UTC(2026, 0, 1, 12, 0, 1),
+          service: "Shop",
+          host: "shop.x.localhost",
+          method: "GET",
+          path: "/cb",
+          status: 302,
+          ms: 3,
+          redirect: "shop.x.localhost/",
+        },
+        {
+          at: Date.UTC(2026, 0, 1, 12, 0, 2),
+          service: "Shop",
+          host: "shop.x.localhost",
+          method: "GET",
+          path: "/x",
+          status: 0,
+          ms: 5000,
+          note: "Failed to fetch",
+        },
+      ],
+      { browser: "Chrome 158", proxy: "extension 0.4.1 (dev), no cookies" },
+      "Request log: Shop",
+    );
+    const lines = text.split("\n");
+    expect(lines.slice(0, 4)).toEqual([
+      "Request log: Shop",
+      "browser: Chrome 158",
+      "proxy: extension 0.4.1 (dev), no cookies",
+      "3 requests",
+    ]);
+    expect(text).toContain("12:00:00.123  POST  400");
+    expect(text).toContain(
+      "auth.x.localhost  /login-actions/authenticate  [html 120 B]  cookies: sent sso  (no restart cookie)",
+    );
+    expect(text).toContain("-> shop.x.localhost/");
+    expect(text).toContain("no answer");
+    expect(text).not.toContain("?");
   });
 });

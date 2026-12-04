@@ -1,4 +1,9 @@
-import type { TrafficEntry, TrafficKind, TrafficSnapshot } from "@statewalker/peershare.share";
+import {
+  formatLog,
+  type TrafficEntry,
+  type TrafficKind,
+  type TrafficSnapshot,
+} from "@statewalker/peershare.share";
 import {
   Button,
   cn,
@@ -108,7 +113,7 @@ export function RequestLogsDialog({
   const [host, setHost] = useState("");
   const [text, setText] = useState("");
   const [problems, setProblems] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"summary" | "log">();
   const [shown, setShown] = useState<string>();
 
   useEffect(() => {
@@ -128,6 +133,17 @@ export function RequestLogsDialog({
       void Promise.resolve(load(false)).catch(() => {});
     };
   }, [open, load, everyMs]);
+
+  /** To the clipboard; where that is refused, the text is shown to select by hand. */
+  const copy = async (what: "summary" | "log", text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+      setTimeout(() => setCopied(undefined), 2000);
+    } catch {
+      setShown(text);
+    }
+  };
 
   const hosts = snapshot?.hosts ?? [];
   const rows = useMemo(() => {
@@ -157,6 +173,16 @@ export function RequestLogsDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {snapshot?.info["cookie jar"]?.startsWith("none") && (
+          <p
+            role="alert"
+            className="rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-900 dark:text-amber-200"
+          >
+            This share is reached through an old browser extension (before 0.5.0), which sends and
+            keeps no cookies: a login that needs one fails. Update the extension (the Local proxy
+            card has the link), or use the proxy.
+          </p>
+        )}
         {snapshot != null && Object.keys(snapshot.info).length > 0 && (
           <dl className="text-muted-foreground grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
             {Object.entries(snapshot.info).map(([k, v]) => (
@@ -205,19 +231,31 @@ export function RequestLogsDialog({
             size="sm"
             variant="outline"
             disabled={snapshot == null}
-            onClick={async () => {
-              if (snapshot == null) return;
-              try {
-                await navigator.clipboard.writeText(snapshot.text);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
-              } catch {
-                setShown(snapshot.text);
-              }
-            }}
+            onClick={() => snapshot != null && copy("summary", snapshot.text)}
           >
-            {copied ? <Check /> : <ClipboardCopy />}
-            {copied ? "Copied" : "Copy summary"}
+            {copied === "summary" ? <Check /> : <ClipboardCopy />}
+            {copied === "summary" ? "Copied" : "Copy summary"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={snapshot == null || rows.length === 0}
+            title="Every request shown here, one line each, oldest first: what the filters leave"
+            onClick={() =>
+              snapshot != null &&
+              copy(
+                "log",
+                formatLog(
+                  [...rows].reverse(),
+                  snapshot.info,
+                  `Request log: ${title}${host !== "" ? `, host ${host}` : ""}${problems ? ", only problems" : ""}`,
+                ),
+              )
+            }
+          >
+            {copied === "log" ? <Check /> : <ClipboardCopy />}
+            {copied === "log" ? "Copied" : "Copy log"}
           </Button>
           <Button
             type="button"
