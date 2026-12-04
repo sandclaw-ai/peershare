@@ -9,13 +9,21 @@
 import {
   EXTENSION_CHANNEL,
   EXTENSION_PROTOCOL,
+  SOCKET_PORT,
   type WireRequest,
 } from "@statewalker/peershare.share/extension";
 import { COMMIT } from "./build.js";
 import { type JsonResponse, requestToJson, responseFromJson } from "./wire.js";
 
 const version = chrome.runtime.getManifest().version;
-const hello = { channel: EXTENSION_CHANNEL, version, commit: COMMIT, protocol: EXTENSION_PROTOCOL };
+const hello = {
+  channel: EXTENSION_CHANNEL,
+  version,
+  commit: COMMIT,
+  protocol: EXTENSION_PROTOCOL,
+  // Live connections too (0.5.0): the page asks the worker to open them.
+  sockets: true,
+};
 
 /**
  * A page can hold more than one copy of this script: the one from when the page loaded, and the
@@ -30,7 +38,34 @@ const onMessage = (event: MessageEvent) => {
   const data = event.data;
   if (data?.channel !== EXTENSION_CHANNEL || data.type !== "connect") return;
   const channel = new MessageChannel();
+  // One worker port per socket, for as long as the socket lives.
+  const sockets = new Map<number, chrome.runtime.Port>();
+  const relaySocket = (call: { socket: number } & Record<string, unknown>) => {
+    const { socket, ...message } = call;
+    let port = sockets.get(socket);
+    if (port == null) {
+      const opened = chrome.runtime.connect({ name: SOCKET_PORT });
+      port = opened;
+      let closed = false;
+      sockets.set(socket, opened);
+      opened.onMessage.addListener((event) => {
+        if (event.event === "close") closed = true;
+        channel.port1.postMessage({ socket, ...event });
+      });
+      opened.onDisconnect.addListener(() => {
+        sockets.delete(socket);
+        // The worker went away without saying: the page's socket must not hang open.
+        if (!closed) channel.port1.postMessage({ socket, event: "close", code: 1006, reason: "" });
+      });
+    }
+    try {
+      port.postMessage(message);
+    } catch {
+      // Disconnected meanwhile: the close above tells the page.
+    }
+  };
   channel.port1.onmessage = async ({ data: call }) => {
+    if (call?.socket != null) return relaySocket(call);
     const { id, request } = call as { id: number; request: WireRequest };
     try {
       const answer = await chrome.runtime.sendMessage({

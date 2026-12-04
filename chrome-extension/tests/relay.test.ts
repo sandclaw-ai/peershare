@@ -28,6 +28,19 @@ beforeAll(async () => {
       res.writeHead(302, { location: "/new" });
       return res.end();
     }
+    if (req.url === "/login") {
+      res.writeHead(302, {
+        location: "/who",
+        "set-cookie": ["restart=abc; Path=/; HttpOnly", "theme=dark"],
+      });
+      return res.end();
+    }
+    if (req.url === "/who") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return res.end(
+        JSON.stringify({ cookie: req.headers.cookie ?? null, origin: req.headers.origin ?? null }),
+      );
+    }
     if (req.url === "/echo" && req.method === "POST") {
       const chunks: Buffer[] = [];
       req.on("data", (c) => chunks.push(c));
@@ -78,6 +91,10 @@ describe("relay", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("at /a?b=1");
     expect(res.headers.get("x-peershare-bridge")).toBe("relayed");
+    // It says which program answered, and that it keeps no cookies.
+    expect(res.headers.get("x-peershare-proxy")).toMatch(
+      /^extension \S+ \(.+\), cookies kept by the receiver$/,
+    );
     expect(res.headers.get("x-app")).toBe("yes");
     const seen = service.seen.at(-1) ?? {};
     expect(seen["x-mine"]).toBe("kept");
@@ -96,10 +113,37 @@ describe("relay", () => {
     expect(await res.text()).toBe("<p>compressed</p>");
   });
 
-  it("follows a redirect: an extension sees only opaque ones", async () => {
+  it("hands a redirect back whole: the Guest's side follows it, with its own cookies", async () => {
     const res = await call("/old", service.origin);
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("at /new");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/new");
+  });
+
+  it("carries the Guest's cookies: sends the Cookie it is given, hands the Set-Cookie back", async () => {
+    const login = await call("/login", service.origin);
+    expect(login.status).toBe(302);
+    // Not as a Set-Cookie (a browser would keep them for the extension's own origin), but as data.
+    expect(login.headers.get("set-cookie")).toBeNull();
+    expect(JSON.parse(login.headers.get("x-peershare-set-cookie") ?? "[]")).toEqual([
+      "restart=abc; Path=/; HttpOnly",
+      "theme=dark",
+    ]);
+    expect(login.headers.get("x-peershare-cookie-note")).toBe("set restart,theme");
+
+    const who = await call("/who", service.origin, {
+      headers: { "x-peershare-cookie": "restart=abc; theme=dark" },
+    });
+    expect(await who.json()).toEqual({ cookie: "restart=abc; theme=dark", origin: null });
+    expect(who.headers.get("x-peershare-cookie-note")).toBe("sent restart,theme");
+    // The route's own header is never passed on to the app.
+    expect(service.seen.at(-1)?.["x-peershare-cookie"]).toBeUndefined();
+  });
+
+  it("sends the app its own origin on a POST, and none on a GET", async () => {
+    const post = await call("/who", service.origin, { method: "POST", body: "x" });
+    expect(await post.json()).toMatchObject({ origin: service.origin });
+    const get = await call("/who", service.origin, { headers: { origin: "https://hub.example" } });
+    expect(await get.json()).toMatchObject({ origin: null });
   });
 
   it.each(["https://example.com", "http://8.8.8.8", "http://nas.local", "file:///etc/passwd"])(
@@ -127,7 +171,7 @@ describe('with "Allow any website" on', () => {
   const seen: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
-    seen.push(`${request.method} ${request.url} ${request.credentials}`);
+    seen.push(`${request.method} ${request.url}`);
     return new Response(`public ${new URL(request.url).pathname}`);
   };
   const anywhere = (path: string, target: string, init: RequestInit = {}) =>
@@ -139,11 +183,11 @@ describe('with "Allow any website" on', () => {
       { version: VERSION, anyWebsite: true, fetchImpl },
     );
 
-  it("relays to a public site, without cookies", async () => {
+  it("relays to a public site", async () => {
     const res = await anywhere("/about", "https://example.com");
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("public /about");
-    expect(seen.at(-1)).toBe("GET https://example.com/about omit");
+    expect(seen.at(-1)).toBe("GET https://example.com/about");
   });
 
   it.each(["file:///etc/passwd", "ftp://example.com", "not a url"])(

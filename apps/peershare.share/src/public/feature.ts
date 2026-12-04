@@ -273,14 +273,17 @@ function builtInKinds(init: PeerShareInit): UpstreamKind[] {
       label: "On this computer or network (through the Bridge)",
       check: (target) => checkServiceTarget("bridged", target),
       socket: (target, path, protocols, guest) => {
-        const bridge = init.bridge?.();
-        if (bridge == null) {
-          throw new Error(
-            init.extension?.() != null
-              ? "Live connections need the local proxy: the browser extension relays HTTP only."
-              : "The Bridge is not paired.",
-          );
+        // As for requests: the extension, where there is one, carries the connection too.
+        const extension = init.extension?.();
+        if (extension != null) {
+          if (extension.socket == null)
+            throw new Error(
+              "Live connections need the extension 0.5.0 or later, or the local proxy.",
+            );
+          return extension.socket(target, path, protocols);
         }
+        const bridge = init.bridge?.();
+        if (bridge == null) throw new Error("The Bridge is not paired.");
         // The token travels as a subprotocol: a browser cannot set headers on a WebSocket.
         const q = new URLSearchParams({
           target: `${target.replace(/\/$/, "")}${path}`,

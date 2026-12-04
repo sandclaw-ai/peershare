@@ -1,6 +1,6 @@
 {
   "name": "@statewalker/peershare.chrome-extension",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "SandClaw.ai PeerShare Proxy: a Chrome extension that lets the PeerShare page reach local services, instead of the proxy script.",
@@ -20,9 +20,11 @@
   "devDependencies": {
     "@types/chrome": "catalog:",
     "@types/node": "catalog:",
+    "@types/ws": "catalog:",
     "playwright": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "ws": "catalog:"
   }
 }

@@ -7,7 +7,9 @@ import {
   EXTENSION_CHANNEL,
   EXTENSION_PROTOCOL,
   type ExtensionRelay,
+  fromBase64,
   fromWireResponse,
+  toBase64,
   toWireRequest,
   type WireResponse,
 } from "../public/extension.js";
@@ -46,6 +48,7 @@ export function findExtension(
             port,
             String(data.version),
             data.commit != null ? String(data.commit) : undefined,
+            data.sockets === true,
           ),
         );
       }
@@ -79,13 +82,83 @@ export function watchForExtension(
   return () => win.removeEventListener("message", onMessage);
 }
 
-function relayOver(port: MessagePort, version: string, commit?: string): ExtensionRelay {
+/**
+ * The extension's live connection, as the Sharer's side uses a `WebSocket`: the members
+ * `sharerSocket` touches, over the port (the worker opens the real one).
+ */
+class ExtensionSocket {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  readyState = ExtensionSocket.CONNECTING;
+  protocol = "";
+  binaryType: "arraybuffer" | "blob" = "arraybuffer";
+  onopen: ((e: unknown) => void) | null = null;
+  onmessage: ((e: { data: string | ArrayBuffer }) => void) | null = null;
+  onclose: ((e: { code: number; reason: string }) => void) | null = null;
+  onerror: ((e: unknown) => void) | null = null;
+
+  constructor(
+    private readonly port: MessagePort,
+    private readonly id: number,
+    private readonly forget: () => void,
+    open: { target: string; path: string; protocols: string[] },
+  ) {
+    port.postMessage({ socket: id, open });
+  }
+
+  send(data: string | ArrayBuffer | ArrayBufferView): void {
+    if (this.readyState !== ExtensionSocket.OPEN) throw new Error("the socket is not open");
+    if (typeof data === "string") this.port.postMessage({ socket: this.id, text: data });
+    else {
+      const view = ArrayBuffer.isView(data) ? data : new Uint8Array(data);
+      const copy = new Uint8Array(view.buffer, view.byteOffset, view.byteLength).slice();
+      this.port.postMessage({ socket: this.id, binary: toBase64(copy.buffer) });
+    }
+  }
+
+  close(code = 1000, reason = ""): void {
+    if (this.readyState >= ExtensionSocket.CLOSING) return;
+    this.readyState = ExtensionSocket.CLOSING;
+    this.port.postMessage({ socket: this.id, close: { code, reason } });
+  }
+
+  /** What the worker says of the real socket. */
+  handle(event: Record<string, unknown>): void {
+    if (event.event === "open") {
+      this.protocol = String(event.protocol ?? "");
+      this.readyState = ExtensionSocket.OPEN;
+      this.onopen?.({ type: "open" });
+    } else if (event.event === "text") this.onmessage?.({ data: String(event.data) });
+    else if (event.event === "binary") this.onmessage?.({ data: fromBase64(String(event.data)) });
+    else if (event.event === "error") {
+      this.readyState = ExtensionSocket.CLOSED;
+      this.forget();
+      this.onerror?.({ type: "error", reason: event.reason });
+    } else if (event.event === "close") {
+      this.readyState = ExtensionSocket.CLOSED;
+      this.forget();
+      this.onclose?.({ code: Number(event.code ?? 1006), reason: String(event.reason ?? "") });
+    }
+  }
+}
+
+function relayOver(
+  port: MessagePort,
+  version: string,
+  commit?: string,
+  sockets = false,
+): ExtensionRelay {
   let next = 0;
+  let nextSocket = 0;
+  const open = new Map<number, ExtensionSocket>();
   const pending = new Map<
     number,
     { resolve: (r: WireResponse) => void; reject: (e: Error) => void }
   >();
   port.onmessage = ({ data }) => {
+    if (data?.socket != null) return open.get(data.socket)?.handle(data);
     const call = pending.get(data?.id);
     if (call == null) return;
     pending.delete(data.id);
@@ -95,6 +168,20 @@ function relayOver(port: MessagePort, version: string, commit?: string): Extensi
   return {
     version,
     ...(commit != null ? { commit } : {}),
+    ...(sockets
+      ? {
+          socket: (target: string, path: string, protocols: string[]) => {
+            const id = nextSocket++;
+            const socket = new ExtensionSocket(port, id, () => open.delete(id), {
+              target,
+              path,
+              protocols,
+            });
+            open.set(id, socket);
+            return socket as unknown as WebSocket;
+          },
+        }
+      : {}),
     async fetch(request) {
       const id = next++;
       const wire = await toWireRequest(request);

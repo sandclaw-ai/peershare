@@ -138,16 +138,15 @@ import { u } from "../lib/url.ts";
   <p>What the extension does differently from the proxy:</p>
   <ul>
     <li>
-      <strong>No cookie jars.</strong> An extension cannot see the cookies a service sets, so
-      services that sign people in with cookies do not keep guests signed in.
+      <strong>Cookies live in the guest's browser tab</strong>, not at your computer, and are
+      sent to the service by the extension (extension 0.5.0 and newer; older ones keep no
+      cookies, and logins that need one fail). A guest signs in once; closing their tab forgets
+      the cookies.
     </li>
     <li>
-      <strong>Redirects are followed</strong> for the guest, so the address a guest sees may not
-      change when the service redirects.
-    </li>
-    <li>
-      <strong>No live connections</strong> (WebSockets): live parts of a page stay still unless
-      the proxy runs too.
+      <strong>Live connections</strong> (WebSockets) work, but the service sees the
+      extension's origin and no cookie on the connection itself: Chrome allows no more. A page
+      that checks either on its socket needs the proxy.
     </li>
     <li>
       <strong><code>.local</code> names are refused</strong>: the extension cannot look up where

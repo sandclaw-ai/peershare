@@ -6,6 +6,29 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.20.0 — 2026-12-04 — Logins and live connections through the extension
+
+  Added
+  - The Guest's browser keeps the cookies of a share when the route is the
+    browser extension (which cannot): matched the way a browser does
+    (RFC 6265, the app's own address), carried in two headers, shown in
+    the Guest's request log (`sent …; kept …; refused: Domain=…`). Needs
+    the extension 0.5.0. The proxy keeps its own jars and is unchanged.
+  - Live connections through the extension 0.5.0 (the extension opens them,
+    with no cookie and the extension's origin on the handshake).
+
+0.19.1 — 2026-12-03 — Copy log; the extension says what it cannot do
+
+  Added
+  - "Copy log" in the request logs: every request shown (the filters apply),
+    one line each, oldest first, with the facts about the browser and the
+    proxy on top. "Copy summary" stays.
+  - When a share is reached through the browser extension (0.4.1 and later
+    say so in every answer), the request logs say plainly that it sends and
+    keeps no cookies and cannot set the app's own Origin, so a login that
+    needs a cookie, or an app that looks at the Origin, fails through it:
+    use the proxy for those.
+
 0.19.0 — 2026-12-03 — The receiver's page: one address bar, shares as tabs
 
   Changed

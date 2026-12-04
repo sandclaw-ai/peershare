@@ -4,11 +4,16 @@
  */
 
 import { COMMIT } from "./build.js";
+import { chromeExchange, watchAnswers } from "./exchange.js";
 import { pageAllowed, relay } from "./relay.js";
 import { anyWebsite } from "./settings.js";
+import { serveSockets } from "./sockets.js";
 import { type JsonRequest, requestFromJson, responseToJson } from "./wire.js";
 
 const version = chrome.runtime.getManifest().version;
+const exchange = chromeExchange();
+watchAnswers();
+serveSockets();
 
 /**
  * A content script runs only in pages loaded after the extension, so the PeerShare tabs that are
@@ -43,6 +48,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         version,
         commit: COMMIT,
         anyWebsite: on,
+        exchange,
       }),
     )
     .then(responseToJson)

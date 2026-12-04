@@ -122,6 +122,25 @@ export class CookieJar {
     return { name, result: "kept" };
   }
 
+  /** What the jar holds, as plain data: an extension's worker is stopped and started again, and keeps its jars in storage. */
+  toJSON(): unknown {
+    return { counter: this.counter, cookies: [...this.cookies.values()] };
+  }
+
+  /** A jar from what `toJSON` gave; anything else gives an empty one. */
+  static from(data: unknown): CookieJar {
+    const jar = new CookieJar();
+    const d = data as { counter?: unknown; cookies?: unknown } | null;
+    if (d == null || !Array.isArray(d.cookies)) return jar;
+    for (const c of d.cookies as Cookie[]) {
+      if (typeof c?.name !== "string" || typeof c.domain !== "string" || typeof c.path !== "string")
+        continue;
+      jar.cookies.set(`${c.name}\n${c.domain}\n${c.path}`, c);
+    }
+    jar.counter = typeof d.counter === "number" ? d.counter : jar.cookies.size;
+    return jar;
+  }
+
   /** The `Cookie` header for a request to `url`, or `undefined` when nothing applies. */
   header(url: URL, now = Date.now()): string | undefined {
     const host = url.hostname.toLowerCase();
@@ -141,6 +160,28 @@ export class CookieJar {
     matching.sort((a, b) => b.path.length - a.path.length || a.created - b.created);
     return matching.map((c) => `${c.name}=${c.value}`).join("; ");
   }
+}
+
+/**
+ * What the jar did for one request, for the Sharer's list: cookie NAMES only
+ * (`sent a,b; kept c; deleted d; refused: Domain=…`). Stores the response's cookies as a side effect.
+ */
+export function noteCookies(
+  jar: CookieJar,
+  url: URL,
+  sentHeader: string | undefined,
+  setCookies: readonly string[],
+): string {
+  const names = (list: string[]) => list.map((n) => n.replace(/[^\w.\-%]/g, "")).join(",");
+  const sent =
+    sentHeader == null ? [] : sentHeader.split(";").map((c) => c.split("=")[0]?.trim() ?? "");
+  const noted = setCookies.map((c) => jar.store(url, c));
+  return [
+    sent.length > 0 ? `sent ${names(sent)}` : "",
+    ...noted.map((n) => `${n.result} ${names([n.name])}`),
+  ]
+    .filter((s) => s !== "")
+    .join("; ");
 }
 
 /**

@@ -30,6 +30,6 @@
       "run_at": "document_start"
     }
   ],
-  "permissions": ["storage", "scripting"],
+  "permissions": ["storage", "scripting", "declarativeNetRequest", "webRequest"],
   "host_permissions": ["http://*/*", "https://*/*"]
 }

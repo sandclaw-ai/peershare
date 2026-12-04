@@ -1,6 +1,43 @@
 SandClaw.ai PeerShare Proxy (Chrome extension) — changes
 =========================================================
 
+0.5.0 — 2026-12-04
+
+  Added
+  - Logins that need a cookie now work through the extension (Keycloak and
+    the like). The extension keeps no jar itself: the guest's own browser
+    does, and the extension carries it in two headers (`x-peershare-cookie`
+    on the request, `x-peershare-set-cookie` on the answer). It sets the
+    Cookie, and the app's own Origin (none on a GET), on exactly that
+    request, with a short-lived request rule. New permissions:
+    "declarativeNetRequest" and "webRequest" (Chrome shows them as
+    "read and change your data on all websites", which the extension
+    could already do).
+  - Live connections (WebSockets) through the extension: the worker opens
+    them, text and binary, with the subprotocol the app asked for.
+    Chrome applies no request rule to a WebSocket handshake, so the app
+    sees the extension's origin and no cookie there: an app that checks
+    either on its socket still needs the proxy.
+  - Every answer says which program it comes from (`x-peershare-proxy:
+    extension 0.5.0 (commit), cookies kept by the receiver`) and which
+    cookie names went and came (`x-peershare-cookie-note`), as the proxy
+    does.
+
+  Changed
+  - A redirect is handed back whole (status and Location) instead of being
+    followed by the extension: the guest's side follows it, with its own
+    cookies, so the address a guest sees changes as the app means it to.
+  Needs the PeerShare page 0.20.0 or later for cookies and sockets.
+
+0.4.1 — 2026-12-03
+
+  Added
+  - Every answer says which program it comes from (`x-peershare-proxy:
+    extension 0.4.1 (commit), no cookies`), as the local proxy does. The
+    sharer's "Requests per host" then says plainly that this route sends and
+    keeps no cookies, so a login that needs one (Keycloak and the like)
+    cannot work through it: use the proxy for those.
+
 0.4.0 — 2026-12-02
 
   Changed

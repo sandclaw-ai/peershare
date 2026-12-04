@@ -5,7 +5,7 @@
 
 import { parseArgs } from "node:util";
 import { createBridge, type Listening } from "@statewalker/httpeers-share/bridge";
-import { GuestJars } from "./cookie-jar.ts";
+import { GuestJars, noteCookies } from "./cookie-jar.ts";
 import { listenWithSockets } from "./listen.ts";
 import { ownPageFetch } from "./own-page.ts";
 
@@ -176,15 +176,7 @@ export function withCookieJars(bridge: Bridge, jars: GuestJars = new GuestJars()
     const cookies = response.headers.getSetCookie();
     // What the jar did, by NAME only, for the Sharer's list of requests: a login that fails for a
     // cookie that was not kept, or not sent, is then told in one line.
-    const names = (list: string[]) => list.map((n) => n.replace(/[^\w.\-%]/g, "")).join(",");
-    const sent = cookie == null ? [] : cookie.split(";").map((c) => c.split("=")[0]?.trim() ?? "");
-    const noted = cookies.map((c) => jar.store(url, c));
-    const summary = [
-      sent.length > 0 ? `sent ${names(sent)}` : "",
-      ...noted.map((n) => `${n.result} ${names([n.name])}`),
-    ]
-      .filter((s) => s !== "")
-      .join("; ");
+    const summary = noteCookies(jar, url, cookie, cookies);
     if (summary === "" && cookies.length === 0) return response;
     const headers = new Headers(response.headers);
     headers.delete("set-cookie");

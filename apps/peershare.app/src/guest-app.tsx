@@ -33,6 +33,7 @@ import { useEffect, useRef, useState } from "react";
 import { BUILD } from "./build.js";
 import type { PeerShareConfig } from "./config.js";
 import { pageLog } from "./diagnostics.js";
+import { jarFor, keepCookies, withCookie } from "./guest-cookies.js";
 import { followHosts, originPairs, toHost, withAppOrigins } from "./host-sessions.js";
 import { loadInvitations, rememberInvitation } from "./invitations.js";
 import { withPageConfig } from "./page-rewrite.js";
@@ -233,14 +234,22 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                   };
                   const accept = request.headers.get("accept");
                   let answer: Response;
+                  // The app's own address, for the cookies: the page runs on an isolated origin.
+                  const appUrl = new URL(
+                    `${new URL(request.url).pathname}${new URL(request.url).search}`,
+                    origins[index] ?? "http://share.invalid",
+                  );
+                  const jar = jarFor(service.id);
+                  let cookieNote: string | undefined;
                   try {
+                    const { request: asked, cookie } = await withCookie(request, jar, appUrl);
                     answer = await guestFetch()(
                       service.id,
-                      await toHost(
-                        await withAppOrigins(request, originPairs(roots, origins)),
-                        index,
-                      ),
+                      await toHost(await withAppOrigins(asked, originPairs(roots, origins)), index),
                     );
+                    const kept = keepCookies(answer, jar, appUrl, cookie);
+                    answer = kept.response;
+                    cookieNote = kept.note;
                   } catch (error) {
                     trafficFor(service.id).record({
                       ...seen,
@@ -278,7 +287,8 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
                       : {}),
                     // The cookies themselves live at the Sharer's proxy, never in this browser:
                     // all that is known here is that the proxy kept some from this answer.
-                    ...(answer.headers.get("x-peershare-cookies") === "kept"
+                    ...(cookieNote != null ? { cookies: cookieNote } : {}),
+                    ...(cookieNote == null && answer.headers.get("x-peershare-cookies") === "kept"
                       ? {
                           cookies:
                             "the proxy kept cookies from this answer (names: see the Sharer's list)",

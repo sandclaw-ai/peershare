@@ -20,8 +20,13 @@
  */
 
 import { BRIDGE_MARKER, BRIDGE_TARGET_HEADER, checkTarget } from "@statewalker/httpeers-share";
-import { EXTENSION_CONSUMED_HEADERS } from "@statewalker/peershare.share/extension";
+import {
+  COOKIE_HEADER,
+  EXTENSION_CONSUMED_HEADERS,
+  SET_COOKIE_HEADER,
+} from "@statewalker/peershare.share/extension";
 import { MARKER, urlUpstream } from "@statewalker/webrun-http-proxy";
+import { directExchange, type Exchange } from "./exchange.js";
 
 export interface RelayInit {
   /** The extension's version, told to a page that asks. */
@@ -35,6 +40,8 @@ export interface RelayInit {
   anyWebsite?: boolean;
   /** Injected by tests; the extension's own `fetch` otherwise. */
   fetchImpl?: typeof fetch;
+  /** How one request is made (headers set, answer's cookies read): Chrome's in the extension, plain `fetch` otherwise. */
+  exchange?: Exchange;
 }
 
 export async function relay(request: Request, init: RelayInit): Promise<Response> {
@@ -58,25 +65,31 @@ export async function relay(request: Request, init: RelayInit): Promise<Response
         : `The PeerShare extension relays only to this computer and private networks. To reach ${target}, turn on "Allow any website" in the extension's popup.`,
     );
 
-  const fetchImpl = init.fetchImpl ?? fetch;
+  const exchange = init.exchange ?? directExchange(init.fetchImpl ?? fetch);
+  // The Guest's `Cookie` for this address, from their jar (the route carries it, never keeps it).
+  const cookie = request.headers.get(COOKIE_HEADER) ?? undefined;
+  let setCookies: string[] = [];
   const upstream = urlUpstream({
     base: target,
-    stripRequestHeaders: EXTENSION_CONSUMED_HEADERS,
-    // `urlUpstream` asks for `redirect: "manual"`, which an extension only sees as opaque.
+    stripRequestHeaders: [...EXTENSION_CONSUMED_HEADERS, COOKIE_HEADER],
+    // `urlUpstream` asks for `redirect: "manual"`, which an extension only sees as opaque: the
+    // exchange hands the redirect back whole, for the Guest's side to follow with its own cookies.
     // It also hands on a body as a stream, which Chromium sends only over HTTP/2 or later:
     // to a local Service on HTTP/1.1 every POST would fail. The body came whole over the
     // page's port anyway, so it goes on whole.
     fetchImpl: async (input, options) => {
       const outbound = new Request(input, options);
-      const body = outbound.body == null ? undefined : await outbound.arrayBuffer();
-      return fetchImpl(outbound.url, {
-        method: outbound.method,
-        headers: outbound.headers,
-        body,
-        signal: outbound.signal,
-        redirect: "follow",
-        credentials: "omit",
-      });
+      const bodyless = outbound.method === "GET" || outbound.method === "HEAD";
+      const body = bodyless ? undefined : await outbound.arrayBuffer();
+      // As the app's own page would send it: its own origin on a request with a body, none on a GET.
+      const origin = bodyless ? null : new URL(outbound.url).origin;
+      const done = await exchange(
+        outbound.url,
+        { method: outbound.method, headers: outbound.headers, body, signal: outbound.signal },
+        { ...(cookie != null ? { cookie } : {}), origin },
+      );
+      setCookies = done.setCookies;
+      return done.response;
     },
   });
   const response = await upstream(request);
@@ -89,6 +102,23 @@ export async function relay(request: Request, init: RelayInit): Promise<Response
   headers.delete("content-encoding");
   headers.delete("content-length");
   headers.set(BRIDGE_MARKER, "relayed");
+  // Which program answered, as the local proxy says it (`x-peershare-proxy`): the Sharer's list of
+  // requests tells a login that cannot keep its cookie from one that can.
+  headers.set(
+    "x-peershare-proxy",
+    `extension ${init.version} (${init.commit ?? "dev"}), cookies kept by the receiver`,
+  );
+  headers.delete("set-cookie");
+  if (setCookies.length > 0) headers.set(SET_COOKIE_HEADER, JSON.stringify(setCookies));
+  // Names only, for the Sharer's list: what the Guest's jar sent, and what the app set.
+  const names = (list: string[]) => list.map((c) => c.split("=")[0]?.trim() ?? "").join(",");
+  const note = [
+    cookie != null ? `sent ${names(cookie.split(";"))}` : "",
+    setCookies.length > 0 ? `set ${names(setCookies)}` : "",
+  ]
+    .filter((n) => n !== "")
+    .join("; ");
+  if (note !== "") headers.set("x-peershare-cookie-note", note);
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

@@ -22,7 +22,8 @@
  *   proxy                 the Bridge with its cookie jars and its Origin rewrite (the default)
  *   proxy --keep-origin   the rewrite off: the app sees the Sharer's page as the origin
  *   proxy --no-cookie-jars  the jars off: nothing comes back
- *   extension             the browser extension: no cookies, no rewrite
+ *   extension             the browser extension (0.5.0): the Guest's own jar, carried in two headers,
+ *                         and the app's Origin set by a request rule; redirects handed back whole
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
@@ -60,9 +61,9 @@ const ROUTES: Route[] = [
     name: "browser extension",
     peershareArgs: [],
     extension: true,
-    // The extension cannot see a redirect: it follows the shop's own redirect to the login page, and
-    // shows the login page at the SHOP's address (see `chrome-extension/src/relay.ts`).
-    expected: { link: "redirect-followed", form: "redirect-followed" },
+    // The Guest's side keeps the cookies and follows redirects; the extension sets the Cookie and
+    // the Origin it is given (`chrome-extension/src/exchange.ts`), so this is as good as the proxy.
+    expected: { link: "ok", form: "ok" },
   },
 ];
 

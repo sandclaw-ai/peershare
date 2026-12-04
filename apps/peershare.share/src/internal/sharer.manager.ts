@@ -509,16 +509,25 @@ export class SharerManager {
         const note = response.headers.get("x-peershare-cookie-note");
         // Which proxy answered, and whether its cookie jar has spoken: the two facts that a
         // "the login loses its cookie" starts with.
+        const via = response.headers.get("x-peershare-proxy");
         log.setInfo(
           "proxy",
-          response.headers.get("x-peershare-proxy") ??
-            "no version header (the extension, or a proxy older than 0.1.2)",
+          via ??
+            "no version header (a browser extension before 0.4.1, which keeps no cookies, or a proxy older than 0.1.2)",
         );
-        if (note != null) log.setInfo("cookie jar", "active: it reports cookies per request");
+        if (via?.startsWith("extension"))
+          // The extension has no jar: the Guest's browser keeps it, and the extension carries it.
+          log.setInfo(
+            "cookie jar",
+            via.includes("no cookies")
+              ? "none: this extension (before 0.5.0) sends and keeps no cookies, so a login that needs one cannot work through it. Update the extension, or use the proxy."
+              : "kept in the Guest's browser; the extension carries it (see the Guest's own request log for what was kept)",
+          );
+        else if (note != null) log.setInfo("cookie jar", "active: it reports cookies per request");
         else if (!log.snapshot().info["cookie jar"])
           log.setInfo(
             "cookie jar",
-            "no cookie report seen yet (an older proxy, --no-cookie-jars, the extension, or no cookies so far)",
+            "no cookie report seen yet (a proxy older than 0.4.1, --no-cookie-jars, or no cookies so far)",
           );
         const contentType = response.headers.get("content-type");
         const length = Number(response.headers.get("content-length"));

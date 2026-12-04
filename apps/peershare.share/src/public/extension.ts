@@ -53,6 +53,13 @@ export interface ExtensionRelay {
   commit?: string;
   /** A Bridge request (`x-peershare-target` set) in, the Bridge's answer out. */
   fetch(request: Request): Promise<Response>;
+  /**
+   * A live connection to the Service at `target` + `path`, opened by the extension's worker
+   * (0.5.0 and later; absent before: HTTP only). Chrome lets an extension set neither the
+   * handshake's `Cookie` nor its `Origin` (request rules are not applied to WebSocket handshakes):
+   * the app sees the extension's origin and no cookie. The proxy can do both.
+   */
+  socket?(target: string, path: string, protocols: string[]): WebSocket;
 }
 
 /** The base the page addresses the extension by; never resolved, only its path is used. */
@@ -80,11 +87,40 @@ export function viaExtension(relay: ExtensionRelay, target: string): Upstream {
   };
 }
 
+/** The name of the `chrome.runtime` port a socket uses, between the content script and the worker. */
+export const SOCKET_PORT = "peershare-socket";
+
+/** A binary frame crosses the extension's JSON messages as base64. */
+export function toBase64(bytes: ArrayBuffer): string {
+  let text = "";
+  const view = new Uint8Array(bytes);
+  for (let i = 0; i < view.length; i += 0x8000)
+    text += String.fromCharCode(...view.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
+export function fromBase64(data: string): ArrayBuffer {
+  const text = atob(data);
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  return out.buffer;
+}
+
+/**
+ * How a login's cookies cross a route that cannot keep them (the extension): the Guest's side keeps
+ * the jar (`peershare.app/src/guest-cookies.ts`), and the route only carries these two headers.
+ *   request  `x-peershare-cookie`:     the `Cookie` header to send to the app
+ *   response `x-peershare-set-cookie`: the app's `Set-Cookie` values, as a JSON array
+ */
+export const COOKIE_HEADER = "x-peershare-cookie";
+export const SET_COOKIE_HEADER = "x-peershare-set-cookie";
+
 /** The Bridge's own request headers: what the extension consumes and never passes on. */
 export const EXTENSION_CONSUMED_HEADERS = [
   BRIDGE_TARGET_HEADER,
   BRIDGE_TOKEN_HEADER,
   BRIDGE_GUEST_HEADER,
+  COOKIE_HEADER,
 ];
 
 /** A `Request` as the port carries it (structured clone: no streams). */
