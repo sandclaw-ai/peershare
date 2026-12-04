@@ -50,8 +50,9 @@ export function SharerApp({ config }: { config: PeerShareConfig }) {
   // The browser extension, once found: it stands in for the local proxy.
   const extension = useRef<ExtensionRelay | undefined>(undefined);
   const [extensionVersion, setExtensionVersion] = useState<string>();
-  // The extension sends no cookies and keeps the browser's headers: a site with a login needs the
-  // proxy. When both are there, the extension is used unless the Sharer says otherwise.
+  // The extension carries the guests' cookies (0.5.0 on); the proxy is still needed for live
+  // connections that check the cookie or origin. When both are there, the extension is used unless
+  // the Sharer says otherwise.
   const [preferProxy, setPreferProxy] = useState(() => loadPreferProxy(window));
   const preferred = useRef(preferProxy);
   preferred.current = preferProxy;

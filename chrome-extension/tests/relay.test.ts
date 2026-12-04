@@ -91,7 +91,7 @@ describe("relay", () => {
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("at /a?b=1");
     expect(res.headers.get("x-peershare-bridge")).toBe("relayed");
-    // It says which program answered, and that it keeps no cookies.
+    // It says which program answered, and that the Guest's side keeps the cookies.
     expect(res.headers.get("x-peershare-proxy")).toMatch(
       /^extension \S+ \(.+\), cookies kept by the receiver$/,
     );

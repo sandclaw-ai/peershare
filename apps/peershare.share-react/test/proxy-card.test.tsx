@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { olderVersion, ProxyCard } from "../src/kit/proxy.js";
+import { extensionCarriesCookies, olderVersion, ProxyCard } from "../src/kit/proxy.js";
 
 afterEach(cleanup);
 
@@ -112,5 +112,36 @@ describe("ProxyCard — the local proxy: status and settings", () => {
     expect(olderVersion("0.2.0", "0.1.10")).toBe(false);
     expect(olderVersion("0.1.1", "0.1.1")).toBe(false);
     expect(olderVersion("dev", "0.1.1")).toBe(false);
+  });
+});
+
+describe("what the card says of the extension and cookies", () => {
+  it("knows which extensions carry a guest's cookies: 0.5.0 and newer", () => {
+    for (const v of ["0.5.0", "0.5.1", "0.10.0", "1.0.0"])
+      expect(extensionCarriesCookies(v)).toBe(true);
+    for (const v of ["0.4.1", "0.4.0", "0.1.0", "0.0.9"])
+      expect(extensionCarriesCookies(v)).toBe(false);
+  });
+
+  const card = (version: string) => (
+    <ProxyCard
+      status="extension"
+      settings={SETTINGS}
+      command={COMMAND}
+      supported
+      onSave={() => {}}
+      extensionVersion={version}
+      preferProxy={false}
+      onPreferProxy={() => {}}
+    />
+  );
+
+  it("says logins work with a new extension, and that an old one must be updated", () => {
+    render(card("0.5.0"));
+    expect(screen.getByText(/Logins work through the extension/)).toBeTruthy();
+    expect(screen.queryByText(/sends no cookies/)).toBeNull();
+    cleanup();
+    render(card("0.4.0"));
+    expect(screen.getByText(/older than 0\.5\.0: it sends no cookies/)).toBeTruthy();
   });
 });

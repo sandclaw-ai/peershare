@@ -122,15 +122,19 @@ import { u } from "../lib/url.ts";
       <tr>
         <td>The app's own text, mentioning a cookie, a session or "expired"</td>
         <td>The app: a cookie it set did not come back</td>
-        <td>Use the local proxy, not the browser extension: only the proxy keeps a cookie jar for
-        each guest (<em>Use the proxy instead of the extension</em> on the Local proxy card)</td>
+        <td>Update the browser extension to 0.5.0 or newer (older ones send no cookies), or use the
+        local proxy (<em>Use the proxy instead of the extension</em> on the Local proxy card).
+        Each guest's cookies are kept in their own browser tab: a guest who closed the tab signs in
+        again</td>
       </tr>
       <tr>
         <td>The app's own text, mentioning the origin, the referer or "CSRF"</td>
         <td>The app: it saw the request as another site's</td>
         <td>Use the proxy, from version 0.3.0, without <code>--keep-origin</code>: it rewrites
         <code>Origin</code>, <code>Referer</code> and <code>Sec-Fetch-Site</code> to the app's own
-        (<a href={u("/security#own-page")}>what that costs</a>). The extension does not</td>
+        (<a href={u("/security#own-page")}>what that costs</a>). The extension 0.5.0 and newer sets
+        <code>Origin</code> to the app's own on requests with a body, but not <code>Referer</code>
+        or <code>Sec-Fetch-Site</code>, and not on live connections</td>
       </tr>
       <tr>
         <td>The login page appears at the shop's address, and its links 404 or 403</td>

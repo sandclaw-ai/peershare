@@ -6,7 +6,7 @@
  *
  * The page's checks answer in order, each with its own label (`403 reason=…`):
  *
- *   cookie-missing        the cookie the login page set did not come back: the route keeps no cookies
+ *   cookie-missing        the cookie the login page set did not come back: the route sends no cookies back
  *   origin-foreign        the Origin is another site's: the route passes the Sharer's page's on
  *   referer-foreign       the Referer is another site's
  *   sec-fetch-cross-site  the request says it is cross-site

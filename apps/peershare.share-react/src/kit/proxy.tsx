@@ -28,6 +28,12 @@ import { Switch } from "./primitives.js";
  */
 export type ProxyStatus = "unchecked" | "checking" | BridgeDiagnosis | "extension";
 
+/** From extension 0.5.0 on, a guest's cookies are carried (their browser keeps the jar). */
+export function extensionCarriesCookies(version: string): boolean {
+  const [major = 0, minor = 0] = version.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  return major > 0 || minor >= 5;
+}
+
 /** How to install the browser extension, the proxy script's alternative. */
 export const EXTENSION_HELP = `${HELP_URL}local-proxy#extension`;
 /** The browser extension, as the PeerShare site publishes it. */
@@ -70,7 +76,7 @@ export interface ProxyCardProps {
   extensionVersion?: string;
   /** The version of the extension the download link gives (the site's build). */
   extensionLatest?: string;
-  /** With the extension installed: use the proxy instead. The extension sends no cookies. */
+  /** With the extension installed: use the proxy instead (for live connections that check the cookie or origin). */
   preferProxy?: boolean;
   onPreferProxy?: (on: boolean) => void;
 }
@@ -337,9 +343,9 @@ export function ProxyCard({
               <span className="grid gap-0.5">
                 <span className="font-medium">Use the proxy instead of the extension</span>
                 <span className="text-muted-foreground">
-                  The extension sends no cookies, and leaves the browser's headers as they are, so a
-                  site with a login (a Keycloak or OAuth page, say) needs the proxy: it keeps a
-                  cookie jar for each guest. Start it with the command in Settings.
+                  {extensionCarriesCookies(extensionVersion)
+                    ? "Logins work through the extension: each guest's browser keeps their cookies and the extension sends them. Choose the proxy only for an app whose live connections (WebSockets) check the cookie or the origin, which the extension cannot send. Start it with the command in Settings."
+                    : "This extension is older than 0.5.0: it sends no cookies, so a site with a login (a Keycloak or OAuth page, say) fails through it. Update the extension, or use the proxy, which keeps a cookie jar for each guest. Start it with the command in Settings."}
                 </span>
               </span>
             </Label>
