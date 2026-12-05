@@ -20,7 +20,7 @@ import { FEATURES, type FeatureName, type Needs } from "@statewalker/difficult.a
 import { type Browser, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type LocalPeerShare, startLocalPeerShare } from "./local-server.js";
-import { person } from "./scenario.js";
+import { openMoreOptions, person } from "./scenario.js";
 
 type Flags = Required<Needs>;
 const NONE: Flags = { extraHost: false, patch: false, allowFraming: false, stubWorker: false };
@@ -94,11 +94,12 @@ describe("the Difficult App, shared", () => {
       await page.getByRole("button", { name: "More for Difficult" }).click();
       await page.getByRole("menuitem", { name: "Edit" }).click();
       const dialog = page.getByRole("dialog");
+      await openMoreOptions(dialog);
       await dialog
         .getByLabel("Other addresses of this app (optional)")
         .fill(next.extraHost ? app.authOrigin : "");
       for (const [name, on] of [
-        [/Fix links and live connections/, next.patch],
+        [/Fix logins and links/, next.patch],
         [/Show it even if it forbids embedding/, next.allowFraming],
         [/Pretend its service worker is installed/, next.stubWorker],
       ] as const) {

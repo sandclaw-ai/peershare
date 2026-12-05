@@ -34,7 +34,7 @@ import { type DifficultApp, startDifficultApp } from "@statewalker/difficult.app
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type LocalPeerShare, startLocalPeerShare } from "./local-server.js";
-import { person } from "./scenario.js";
+import { openMoreOptions, person } from "./scenario.js";
 
 type Outcome = string;
 interface Route {
@@ -158,8 +158,9 @@ async function runRoute(route: Route): Promise<{ link: Outcome; form: Outcome }>
     await dirk.getByLabel("Your name").fill("Dirk");
     await dirk.getByLabel("Name", { exact: true }).fill("Difficult");
     await dirk.getByLabel("Address", { exact: true }).fill(app.shopOrigin);
+    await openMoreOptions(dirk);
     await dirk.getByLabel("Other addresses of this app (optional)").fill(app.authOrigin);
-    await dirk.getByRole("switch", { name: /Fix links and live connections/ }).click();
+    await dirk.getByRole("switch", { name: /Fix logins and links/ }).click();
     await dirk.getByRole("button", { name: "Share service" }).click();
     await dirk.getByRole("heading", { name: "Difficult" }).waitFor();
     await dirk.getByRole("button", { name: "Invite", exact: true }).first().click();

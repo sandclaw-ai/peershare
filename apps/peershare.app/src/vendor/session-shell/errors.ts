@@ -103,3 +103,61 @@ export function sessionErrorPage(response: Response, request: Request): Response
     },
   });
 }
+
+// ——— PEERSHARE EDIT: two answers a Guest would otherwise see as a blank frame ——————————————
+//
+// The app being down answers 502 with an empty body (the Bridge's `x-peershare-bridge:
+// target-unreachable`), and an app that forbids being framed is refused by the browser itself:
+// either way the Guest's frame is white and says nothing. A navigation into a frame gets a page
+// that says what happened and what to ask the Sharer. Only navigations: a script's request keeps
+// its status and body exactly.
+
+const FRAME_DESTINATIONS = new Set(["iframe", "frame", "document"]);
+
+function noticePage(title: string, text: string, status: number, notice: string): Response {
+  const body =
+    `<!doctype html><meta charset="utf-8"><title>${escapeHtml(title)}</title>` +
+    `<body style="font:15px/1.6 system-ui,sans-serif;margin:2rem;max-width:34rem;color:#222">` +
+    `<h1 style="font-size:1.2rem">${escapeHtml(title)}</h1><p>${escapeHtml(text)}</p>`;
+  return new Response(body, {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "x-httpeers-session": "shell",
+      "x-peershare-notice": notice,
+    },
+  });
+}
+
+/** The app is not answering: the Bridge could not reach it. `null` for anything else. */
+export function unreachablePage(response: Response, request: Request): Response | null {
+  if (!FRAME_DESTINATIONS.has(request.destination)) return null;
+  if (response.headers.get("x-peershare-bridge") !== "target-unreachable") return null;
+  return noticePage(
+    "The app is not answering",
+    "The person who shares it is online, but the app on their computer did not answer. Ask them to check that it is running.",
+    response.status,
+    "target-unreachable",
+  );
+}
+
+/**
+ * The app forbids being shown inside another page (X-Frame-Options, or a CSP frame-ancestors that
+ * names no one who frames it), and the Sharer has not allowed that: the answer reaches this point
+ * with its rules still on it. `refuses` is `refusesFraming` of its headers.
+ */
+export function framingRefusedPage(
+  response: Response,
+  request: Request,
+  refuses: boolean,
+): Response | null {
+  if (!refuses || !FRAME_DESTINATIONS.has(request.destination) || !response.ok) return null;
+  if (!(response.headers.get("content-type") ?? "").includes("text/html")) return null;
+  return noticePage(
+    "This app does not allow being shown here",
+    "It asks browsers never to show it inside another page, and PeerShare shows every app inside its own page. The person who shares it can turn on “Show it even if it forbids embedding” for this service, in its settings.",
+    403,
+    "framing-refused",
+  );
+}

@@ -5,7 +5,7 @@
  * (`x-peershare-page`, see `encodePageConfig`).
  *
  *   - the WebSocket shim is put first in every HTML page (`ws-shim.ts`);
- *   - with "Fix links and live connections": the URL patch's script, and the app's own absolute
+ *   - with "Fix logins and links": the URL patch's script, and the app's own absolute
  *     addresses in what the page loads (`url()`, `@import`, `src`, `srcset`: see below);
  *   - with "Pretend its service worker is installed": that script;
  *   - with "Show it even if it forbids embedding": the frame rules are taken off its headers;
@@ -42,7 +42,7 @@ export interface PageConfig {
   self: number;
   /** The origins the app knows its hosts by, in order. */
   hosts: string[];
-  /** "Fix links and live connections". */
+  /** "Fix logins and links". */
   patch: boolean;
   /** "Pretend its service worker is installed". */
   stub: boolean;

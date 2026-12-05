@@ -13,7 +13,7 @@ import { type DifficultApp, startDifficultApp } from "@statewalker/difficult.app
 import { type Browser, chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type LocalPeerShare, startLocalPeerShare } from "./local-server.js";
-import { person } from "./scenario.js";
+import { openMoreOptions, person } from "./scenario.js";
 
 let peershare: LocalPeerShare;
 let app: DifficultApp;
@@ -79,7 +79,9 @@ describe("a Guest asks the Sharer to also share an address", () => {
     // The URL patch is his decision, with its full words: off until he turns it on.
     const patch = requests.getByRole("switch");
     expect(await patch.getAttribute("aria-checked")).toBe("false");
-    await requests.getByText(/It runs with the page's own rights/).waitFor();
+    // Its exact words are under "Technical details", closed until asked for.
+    await requests.getByRole("button", { name: /Technical details/ }).click();
+    await requests.getByText(/runs with the page's own rights/).waitFor();
     await patch.click();
     await requests.getByRole("button", { name: "Allow" }).click();
     await requests.waitFor({ state: "detached", timeout: 10_000 });
@@ -101,12 +103,13 @@ describe("a Guest asks the Sharer to also share an address", () => {
     await dirk.getByRole("button", { name: "More for Difficult" }).click();
     await dirk.getByRole("menuitem", { name: "Edit" }).click();
     const dialog = dirk.getByRole("dialog");
+    await openMoreOptions(dialog);
     expect(
       await dialog.getByLabel("Other addresses of this app (optional)").inputValue(),
     ).toContain(app.apiOrigin);
     expect(
       await dialog
-        .getByRole("switch", { name: /Fix links and live connections/ })
+        .getByRole("switch", { name: /Fix logins and links/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
     await dirk.keyboard.press("Escape");

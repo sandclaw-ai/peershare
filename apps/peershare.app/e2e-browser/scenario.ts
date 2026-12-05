@@ -4,7 +4,7 @@
  * isolated origin; Dirk sees her in his Guests list.
  */
 
-import type { Browser, Frame, Page } from "playwright";
+import type { Browser, Frame, Locator, Page } from "playwright";
 import { expect } from "vitest";
 
 export interface ScenarioInit {
@@ -25,6 +25,12 @@ export async function person(browser: Browser): Promise<{ tab: Page; errors: str
   const errors: string[] = [];
   tab.on("pageerror", (e) => errors.push(String(e)));
   return { tab, errors };
+}
+
+/** Opens the service form's "More options" (the part with the other addresses and the switches). */
+export async function openMoreOptions(scope: Page | Locator): Promise<void> {
+  const button = scope.getByRole("button", { name: /More options/ });
+  if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
 }
 
 export async function viewerFrame(tab: Page, sessionUrl: RegExp): Promise<Frame> {
@@ -49,6 +55,7 @@ export async function dirkSharesClaudiaViews(init: ScenarioInit): Promise<void> 
   await dirk.tab.getByLabel("Your name").fill("Dirk");
   await dirk.tab.getByLabel("Name", { exact: true }).fill("fooService");
   await dirk.tab.getByLabel("Address", { exact: true }).fill(init.appOrigin);
+  await openMoreOptions(dirk.tab);
   await dirk.tab.getByLabel("Bookmarks (optional)").fill("Orders | /account/orders");
   await dirk.tab.getByRole("button", { name: "Share service" }).click();
   await dirk.tab.getByRole("heading", { name: "fooService" }).waitFor();

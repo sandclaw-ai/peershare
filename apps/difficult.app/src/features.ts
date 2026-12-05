@@ -13,7 +13,7 @@
 export interface Needs {
   /** The login host is listed under "Other addresses of this app". */
   extraHost?: boolean;
-  /** "Fix links and live connections" is on. */
+  /** "Fix logins and links" is on. */
   patch?: boolean;
   /** "Show it even if it forbids embedding" is on. */
   allowFraming?: boolean;

@@ -72,6 +72,8 @@ export type GuestStage =
   | "invite-expired"
   | "machine-offline"
   | "invite-unknown"
+  /** The link has an invite in it that cannot be read: cut off or damaged. */
+  | "invite-broken"
   | "join-failed"
   | "declined"
   | "closed";
@@ -193,6 +195,18 @@ export function GuestLanding({
       <Centered shareHref={shareHref}>
         <Outcome icon={<Clock />} tone="warn" title="This invite has expired">
           <p>Invites work for 24 hours. Ask {name} for a new link.</p>
+          {details}
+        </Outcome>
+      </Centered>
+    );
+  if (stage === "invite-broken")
+    return (
+      <Centered shareHref={shareHref}>
+        <Outcome icon={<Link2Off />} tone="warn" title="This invite link is damaged">
+          <p>
+            Part of it is missing, which happens when a link is cut off as it is copied or sent. Ask
+            whoever sent it for a new link, and paste it whole.
+          </p>
           {details}
         </Outcome>
       </Centered>
@@ -450,6 +464,13 @@ export function GuestViewer({
         need them again.
       </Notice>
     );
+  } else if (service == null && presence !== "online") {
+    // Offline is not "sharing nothing": the computer is not answering, and the page says so above.
+    body = (
+      <Notice icon={<WifiOff />} title={`Waiting for ${sharerName}'s computer`}>
+        This page reconnects by itself. Their services appear here as soon as it does.
+      </Notice>
+    );
   } else if (service == null) {
     body = (
       <Notice icon={<MonitorX />} title={`${sharerName} isn't sharing anything right now`}>
@@ -524,7 +545,8 @@ export function GuestViewer({
             onReload={onReload == null ? undefined : () => onReload(service.id)}
           />
         )}
-        {!(live && onOpenAddress != null) && <span className="flex-1" />}
+        {/* On a phone the address bar has a row of its own, below: the buttons stay on the first. */}
+        <span className={cn("flex-1", live && onOpenAddress != null && "sm:hidden")} />
         <ShareYourOwnLink href={shareHref} />
         {!revoked && <CloseSessionButton sharerName={sharerName} onClose={onCloseSession} />}
         {live && traffic != null && (
@@ -635,7 +657,7 @@ function AddressBar({
 }) {
   return (
     <form
-      className="flex min-w-72 flex-[4] items-center gap-1.5"
+      className="flex min-w-72 flex-[4] items-center gap-1.5 max-sm:order-last max-sm:basis-full max-sm:min-w-0"
       onSubmit={(e) => {
         e.preventDefault();
         onGo();

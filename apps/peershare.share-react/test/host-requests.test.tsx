@@ -60,8 +60,11 @@ describe("HostRequestsCard (the Sharer's side)", () => {
     const onAllow = vi.fn();
     render(<HostRequestsCard requests={[request()]} onAllow={onAllow} />);
     // The full text, as in the service dialog.
-    expect(screen.getByText("Fix links and live connections")).toBeTruthy();
-    expect(screen.getByText(/It runs with the page's own rights/)).toBeTruthy();
+    expect(screen.getByText("Fix logins and links")).toBeTruthy();
+    // The exact text is under "Technical details", closed until asked for.
+    expect(screen.queryByText(/runs with the page's own rights/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Technical details/ }));
+    expect(screen.getByText(/runs with the page's own rights/)).toBeTruthy();
     const toggle = screen.getByRole("switch");
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));

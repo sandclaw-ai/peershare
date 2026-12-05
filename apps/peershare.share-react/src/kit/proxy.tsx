@@ -16,6 +16,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import type { BridgeDiagnosis } from "../views/model.js";
 import { HELP_URL, HelpTip } from "./help-tip.js";
 import { Switch } from "./primitives.js";
+import { Fact, TechnicalDetails } from "./technical-details.js";
 
 /**
  * Where the page stands with the local proxy (scenario S1), the small program that reaches
@@ -344,9 +345,24 @@ export function ProxyCard({
                 <span className="font-medium">Use the proxy instead of the extension</span>
                 <span className="text-muted-foreground">
                   {extensionCarriesCookies(extensionVersion)
-                    ? "Logins work through the extension: each guest's browser keeps their cookies and the extension sends them. Choose the proxy only for an app whose live connections (WebSockets) check the cookie or the origin, which the extension cannot send. Start it with the command in Settings."
+                    ? "Logins work through the extension. Use the proxy only for an app whose live connections (WebSockets) check the cookie or the origin."
                     : "This extension is older than 0.5.0: it sends no cookies, so a site with a login (a Keycloak or OAuth page, say) fails through it. Update the extension, or use the proxy, which keeps a cookie jar for each guest. Start it with the command in Settings."}
                 </span>
+                {extensionCarriesCookies(extensionVersion) && (
+                  <TechnicalDetails>
+                    <Fact title="Logins.">
+                      Each guest's browser keeps their cookies and the extension sends them with
+                      each request, and sets the app's own Origin on requests that change something.
+                    </Fact>
+                    <Fact title="Live connections.">
+                      Chrome does not let an extension set the Cookie or Origin of a WebSocket
+                      handshake, so a socket from the extension carries the extension's origin and
+                      no cookie. An app that checks either on the handshake (a dev server's hot
+                      reload, say) refuses it. The proxy sends both.
+                    </Fact>
+                    <Fact title="Using the proxy.">Start it with the command in Settings.</Fact>
+                  </TechnicalDetails>
+                )}
               </span>
             </Label>
           )}

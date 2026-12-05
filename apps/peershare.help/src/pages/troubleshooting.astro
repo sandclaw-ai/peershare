@@ -43,18 +43,23 @@ import { u } from "../lib/url.ts";
         </td>
       </tr>
       <tr>
+        <td>Guests: "The app is not answering"</td>
+        <td>The proxy is up, but the app on your computer did not answer</td>
+        <td>Check that the app is running, and its address and port, then test again</td>
+      </tr>
+      <tr>
         <td>Unreachable, on a local service</td>
         <td>The proxy could not reach the service</td>
         <td>Check that the service is running, and the address and port</td>
       </tr>
       <tr>
         <td>
-          It refuses to be shown inside another page (guests: "will not allow … if another site
-          has embedded it")
+          It refuses to be shown inside another page (guests: "This app does not allow being shown
+          here")
         </td>
         <td>The app forbids embedding: <code>X-Frame-Options</code> or <code>frame-ancestors</code></td>
         <td>
-          Turn on "Show it even if it forbids embedding" in the service's settings, after reading
+          Turn on "Show it even if it forbids embedding" in the service's settings (under More options), after reading
           <a href={u("/security#framing")}>what it risks</a>, or allow
           <code>https://*.s.sandclaw.ai</code> in the app's <code>frame-ancestors</code>
         </td>

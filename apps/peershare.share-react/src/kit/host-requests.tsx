@@ -17,7 +17,7 @@ export interface HostRequestView {
   /** The address asked for, an origin. */
   target: string;
   check?: HostCheckView;
-  /** "Fix links and live connections" is on for the service now. */
+  /** "Fix logins and links" is on for the service now. */
   patchOn: boolean;
 }
 

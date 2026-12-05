@@ -43,8 +43,6 @@ Astro 7.4 needs Node 22.23.4 or later (CI runs Node 24). The PeerShare site work
 - The pages are `.astro` files with plain HTML prose; `src/pages/_nav.ts` orders them (the `_`
   keeps it out of the routes). The architecture diagram is inline SVG
   (`src/components/Architecture.astro`).
-- To try PeerShare with nothing installed, share the separate example site
-  (`apps/peershare.app/example-site`, at https://peershare-demo.sandclaw.ai).
 
 ## License
 

@@ -1,6 +1,6 @@
 /**
  * Served by the session zone as `/_shell/url-patch.js`, and put first in the HTML pages of a
- * Service whose Sharer switched "Fix links and live connections" on. The Sharer's side adds the
+ * Service whose Sharer switched "Fix logins and links" on. The Sharer's side adds the
  * tag (`data-peershare` carries which host this page is and the app's origins); this file is
  * the same for every Service.
  *

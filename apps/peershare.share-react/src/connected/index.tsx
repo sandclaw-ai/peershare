@@ -226,6 +226,8 @@ export interface GuestScreenProps {
   traffic?: (serviceId: string, open: boolean) => TrafficSnapshot;
   /** Empties one share's list. */
   onClearTraffic?: (serviceId: string) => void;
+  /** The link carries an invite that cannot be read (cut off or damaged): the page says so. */
+  linkBroken?: boolean;
 }
 
 /** A Guest's page (scenarios G1–G4): the invite and its outcomes, then the Viewer. */
@@ -236,6 +238,7 @@ export function GuestScreen({
   detected,
   traffic,
   onClearTraffic,
+  linkBroken = false,
 }: GuestScreenProps) {
   const { guest } = usePeerShare();
   const call = useCall();
@@ -325,7 +328,7 @@ export function GuestScreen({
           ? "joining"
           : guest.stage !== "no-link"
             ? (guest.stage as GuestStage) // not joined here: see `joined` above
-            : (refused ?? "invite");
+            : (refused ?? (linkBroken ? "invite-broken" : "invite"));
     return (
       <GuestLanding
         sharerName={name}

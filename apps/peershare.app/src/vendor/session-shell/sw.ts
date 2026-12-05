@@ -25,8 +25,8 @@ import {
   withoutPageHeader,
   withWorkerShim,
 } from "../../page-rewrite.js";
-import { withoutFramingRules } from "@statewalker/peershare.share/framing";
-import { sessionErrorPage } from "./errors.js";
+import { refusesFraming, withoutFramingRules } from "@statewalker/peershare.share/framing";
+import { framingRefusedPage, sessionErrorPage, unreachablePage } from "./errors.js";
 import {
   canRegisterService,
   frameAncestorsFor,
@@ -133,7 +133,14 @@ startRelayServiceWorker(self, {
   // Page processing first (it may take the app's frame rules off), then the shell's own.
   decorateResponse: (response, request) => {
     const sibling = framingSibling(request);
-    const page = withPageSettings(sessionErrorPage(response, request) ?? response, request);
+    const settled = withPageSettings(sessionErrorPage(response, request) ?? response, request);
+    // A frame that would be white says why instead (a sibling session's frame is admitted anyway).
+    const page =
+      unreachablePage(settled, request) ??
+      (sibling == null
+        ? framingRefusedPage(settled, request, refusesFraming(settled.headers))
+        : null) ??
+      settled;
     return withReferrerPolicy(
       withFrameAncestors(
         sibling != null ? withoutFramingRules(page) : page,

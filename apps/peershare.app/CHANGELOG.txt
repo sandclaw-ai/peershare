@@ -6,6 +6,41 @@ The proxy script and the browser extension have their own changelogs:
 proxy/CHANGELOG.txt and chrome-extension/CHANGELOG.txt. The version is
 package.json's; the page's diagnostics name it, with the git commit.
 
+0.22.0 — 2026-12-05 — A shorter first form, and Guest pages that say what is wrong
+
+  Changed (the Sharer's page)
+  - The first form asks for a name and an address. The rest (other addresses, bookmarks, the
+    default service, and the switches) is under "More options", closed until asked for, and open
+    when the service already uses any of it.
+  - "Fix links and live connections" is now "Fix logins and links", described by its symptom.
+    It is never turned on for the Sharer: with another address listed it is recommended, beside
+    the switch and on the service's card ("Turn it on", or "Not now"). The Sharer decides.
+  - Every switch has a plain explanation and a "Technical details" toggle (a triangle) with what
+    PeerShare does exactly and where it runs: for people who want to stay in control.
+  - The red ADVANCED badges are gone; only the embedding switch keeps a (amber) RISKY one.
+  - The extension card is one line plus "Technical details" for the cookie and WebSocket limits.
+  - "Keep this tab open" is in the header; the disabled Invite says why.
+
+  Removed
+  - "Fill in the example site" and the example site itself (`example-site/`): nothing hosts it
+    at peershare-demo.sandclaw.ai, so the link led to an "Unreachable" service. The help no
+    longer sends people to it.
+
+  Changed (the Guest's page)
+  - An app that is down shows "The app is not answering" in the frame (was white), and an app
+    that forbids being shown inside another page shows what to ask the Sharer for (was white).
+  - An invite link that is cut off or damaged says so (it read as an invite from "Someone").
+  - A Sharer who is offline reads "Waiting for <name>'s computer", not "isn't sharing anything".
+  - On a phone the address bar has a row of its own, under the buttons.
+
+0.21.1 — 2026-12-04 — The request log says what became of a live connection
+
+  Changed
+  - A WebSocket was logged as "101 websocket" the moment it was asked for, so one that never opened
+    (a dev server's hot-reload socket refused over the extension, say) looked fine. Now the line
+    comes when it opens (101, with the time it took), or, when it ends without opening, as a failure
+    with the close code and reason; an open one that ends abnormally gets a line too.
+
 0.21.0 — 2026-12-04 — Hidden login frames (keycloak-js) and queries in the request log
 
   Fixed

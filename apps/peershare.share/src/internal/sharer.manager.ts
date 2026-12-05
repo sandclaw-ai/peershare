@@ -451,9 +451,9 @@ export class SharerManager {
           };
           const log = this.traffic(s.id);
           try {
-            const opened = kind.socket(target, rest, protocols, guest);
-            log.record({ ...traffic, status: 101, note: "websocket" });
-            return opened;
+            return watchSocket(kind.socket(target, rest, protocols, guest), (status, note) =>
+              log.record({ ...traffic, status, note }),
+            );
           } catch (error) {
             log.record({
               ...traffic,
@@ -611,6 +611,74 @@ export class SharerManager {
 }
 
 /** Where a redirect leads, for the list: host and path, no query (it may carry a code). */
+/**
+ * A socket as the log should tell it: not "asked for" but what became of it. One line when it
+ * opens (101) or when it ends without having opened (0: refused by the app, no such host, a
+ * handshake the app did not like, with the close code and reason), and one when an open socket
+ * ends abnormally. The table sets `onopen`/`onclose`/`onerror` on what it gets, so those are
+ * wrapped here and the table's own handlers still run.
+ */
+export function watchSocket(
+  socket: WebSocket,
+  note: (status: number, text: string) => void,
+): WebSocket {
+  const started = Date.now();
+  let opened = false;
+  let told = false;
+  const once = (status: number, text: string) => {
+    if (told) return;
+    told = true;
+    note(status, text);
+  };
+  const reasonOf = (e: unknown): string => {
+    const event = e as { code?: number; reason?: unknown } | undefined;
+    const reason =
+      typeof event?.reason === "string" && event.reason !== "" ? `, ${event.reason}` : "";
+    return event?.code != null
+      ? ` (close code ${event.code}${reason})`
+      : reason
+        ? ` (${reason.slice(2)})`
+        : "";
+  };
+  const seen: Record<string, (e: unknown) => void> = {
+    onopen: () => {
+      opened = true;
+      once(101, `websocket opened after ${Date.now() - started} ms`);
+    },
+    onerror: (e) => {
+      if (!opened) once(0, `websocket failed before it opened${reasonOf(e)}`);
+    },
+    onclose: (e) => {
+      const code = (e as { code?: number } | undefined)?.code;
+      if (!opened) once(0, `websocket closed before it opened${reasonOf(e)}`);
+      else if (code != null && ![1000, 1001, 1005].includes(code))
+        note(0, `websocket closed abnormally${reasonOf(e)}`);
+    },
+  };
+  const user: Record<string, unknown> = {};
+  const target = socket as unknown as Record<string, unknown>;
+  for (const name of Object.keys(seen)) {
+    target[name] = (e: unknown) => {
+      seen[name]?.(e);
+      (user[name] as ((e: unknown) => void) | undefined)?.(e);
+    };
+  }
+  return new Proxy(socket, {
+    get(t, property) {
+      if (typeof property === "string" && property in seen) return user[property] ?? null;
+      const value = Reflect.get(t, property) as unknown;
+      return typeof value === "function" ? value.bind(t) : value;
+    },
+    set(t, property, value) {
+      if (typeof property === "string" && property in seen) {
+        user[property] = value;
+        return true;
+      }
+      return Reflect.set(t, property, value);
+    },
+  });
+}
+
 function redirectTo(location: string, base: string): string {
   try {
     const url = new URL(location, base);

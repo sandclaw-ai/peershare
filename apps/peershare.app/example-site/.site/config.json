@@ -1,5 +1,0 @@
-{
-  "cors": ["https://peershare.sandclaw.ai", "http://localhost:8080"],
-  "notFound": "/404.html",
-  "cacheControl": "public, no-cache"
-}

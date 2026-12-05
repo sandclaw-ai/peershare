@@ -16,7 +16,7 @@ import { type Browser, chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { type LocalPeerShare, startLocalPeerShare } from "./local-server.js";
-import { person, viewerFrame } from "./scenario.js";
+import { openMoreOptions, person, viewerFrame } from "./scenario.js";
 
 let peershare: LocalPeerShare;
 let browser: Browser;
@@ -114,6 +114,7 @@ describe("a service with two hosts", () => {
     await dirk.tab
       .getByLabel("Address", { exact: true })
       .fill(`http://shop.demo.localhost:${shopPort}`);
+    await openMoreOptions(dirk.tab);
     await dirk.tab
       .getByLabel("Other addresses of this app (optional)")
       .fill(`http://auth.demo.localhost:${authPort}`);
@@ -160,7 +161,8 @@ describe("a service with two hosts", () => {
     // Dirk switches the patch on while sharing: the next page load has it.
     await dirk.tab.getByRole("button", { name: "More for Shop" }).click();
     await dirk.tab.getByRole("menuitem", { name: "Edit" }).click();
-    await dirk.tab.getByRole("switch", { name: /Fix links and live connections/ }).click();
+    await openMoreOptions(dirk.tab.getByRole("dialog"));
+    await dirk.tab.getByRole("switch", { name: /Fix logins and links/ }).click();
     await dirk.tab.getByRole("button", { name: "Save" }).click();
     await dirk.tab.getByRole("dialog").waitFor({ state: "hidden", timeout: 10_000 });
 

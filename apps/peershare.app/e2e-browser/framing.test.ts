@@ -12,7 +12,7 @@ import type { Browser, Frame, Page } from "playwright";
 import { build } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Hosted, launch, servePage, serveSessions, startRelay } from "./e2e-harness.js";
-import { person } from "./scenario.js";
+import { openMoreOptions, person } from "./scenario.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TOKEN = "peershare-framing";
@@ -118,6 +118,7 @@ describe("a Service that forbids being framed", () => {
     // On, from the service's settings.
     await tab.getByRole("button", { name: "More for strict" }).click();
     await tab.getByRole("menuitem", { name: "Edit" }).click();
+    await openMoreOptions(tab.getByRole("dialog"));
     await tab.getByRole("switch", { name: /forbids embedding/ }).click();
     await tab.getByRole("button", { name: "Save" }).click();
     await tab

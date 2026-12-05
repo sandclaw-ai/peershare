@@ -26,7 +26,6 @@ import { HelpTip } from "./help-tip.js";
 import { GuestsCard, InviteDialog, KeepTabOpen } from "./people.js";
 import { Alert, AlertDescription, AlertTitle, Badge } from "./primitives.js";
 import {
-  EXAMPLE_SERVICE,
   ServiceCard,
   ServiceDialog,
   ServiceForm,
@@ -89,6 +88,21 @@ export interface SharerPageProps {
   now?: Date;
 }
 
+/** A service as the form shows it, for an edit that changes one thing of it. */
+function draftOf(s: Service): ServiceDraft {
+  return {
+    name: s.name,
+    target: s.target,
+    isDefault: s.isDefault,
+    allowFraming: s.allowFraming === true,
+    bookmarks: s.bookmarks ?? [],
+    extraTargets: s.extraTargets ?? [],
+    patch: s.patch === true,
+    stubServiceWorker: s.stubServiceWorker === true,
+    anyUrl: s.kind === "anywhere",
+  };
+}
+
 export function SharerPage(props: SharerPageProps) {
   const { name, sharing, proxy, services, guests, invite, inviteOpen = false, now } = props;
   const [dialog, setDialog] = useState(props.dialog);
@@ -110,6 +124,7 @@ export function SharerPage(props: SharerPageProps) {
             aria-label="Your name"
             value={name}
             placeholder="Your name"
+            title="Your guests see this name"
             className="h-8 w-36"
             onChange={(e) => props.onNameChange?.(e.target.value)}
           />
@@ -125,6 +140,11 @@ export function SharerPage(props: SharerPageProps) {
                 ? `Sharing · ${count} ${count === 1 ? "guest" : "guests"}${presence ? " online" : ""}`
                 : "Not sharing"}
             </Badge>
+            {sharing && (
+              <span className="text-muted-foreground hidden text-xs md:inline">
+                Keep this tab open
+              </span>
+            )}
             <HelpTip title="Shared from this tab" help="security#tabs">
               <p>
                 Only people who join with your invites can see your services, over connections
@@ -141,7 +161,18 @@ export function SharerPage(props: SharerPageProps) {
           >
             <Power /> {sharing ? "Stop sharing" : "Start sharing"}
           </Button>
-          <Button size="sm" onClick={props.onInvite} disabled={!canInvite}>
+          <Button
+            size="sm"
+            onClick={props.onInvite}
+            disabled={!canInvite}
+            title={
+              canInvite
+                ? undefined
+                : sharing
+                  ? "Share a service first: an invite opens the services you share"
+                  : "Start sharing first"
+            }
+          >
             <UserPlus /> Invite
           </Button>
         </div>
@@ -167,7 +198,6 @@ export function SharerPage(props: SharerPageProps) {
               <ServiceForm
                 services={services}
                 initial={{ name: "", target: "", isDefault: true }}
-                example={EXAMPLE_SERVICE}
                 onSubmit={(draft, kind) => props.onAdd?.(draft, kind)}
               />
             </ServicesEmpty>
@@ -182,6 +212,9 @@ export function SharerPage(props: SharerPageProps) {
                     onToggle={(on) => props.onToggle?.(s.id, on)}
                     onProbe={() => props.onProbe?.(s.id)}
                     onEdit={() => setDialog({ mode: "edit", id: s.id })}
+                    onEnablePatch={() =>
+                      props.onEdit?.(s.id, { ...draftOf(s), patch: true }, s.kind)
+                    }
                     onMakeDefault={() => props.onMakeDefault?.(s.id)}
                     onRemove={() => props.onRemove?.(s.id)}
                     {...(props.traffic != null
@@ -222,21 +255,7 @@ export function SharerPage(props: SharerPageProps) {
         editing={editing != null}
         services={services}
         self={editing}
-        initial={
-          editing != null
-            ? {
-                name: editing.name,
-                target: editing.target,
-                isDefault: editing.isDefault,
-                allowFraming: editing.allowFraming === true,
-                bookmarks: editing.bookmarks ?? [],
-                extraTargets: editing.extraTargets ?? [],
-                patch: editing.patch === true,
-                stubServiceWorker: editing.stubServiceWorker === true,
-                anyUrl: editing.kind === "anywhere",
-              }
-            : undefined
-        }
+        initial={editing != null ? draftOf(editing) : undefined}
         submitText={editing != null ? "Save" : "Share service"}
         onSubmit={(draft, kind) => {
           if (editing != null) props.onEdit?.(editing.id, draft, kind);

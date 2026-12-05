@@ -78,6 +78,16 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
       return "Someone";
     }
   })();
+  // A link with an invite in it that cannot be read: cut off, or damaged on its way.
+  const linkBroken = (() => {
+    if (!/[#&]join=/.test(link)) return false;
+    try {
+      decodeInvite(link);
+      return false;
+    } catch {
+      return true;
+    }
+  })();
   const [rt] = useState(() => {
     const runtime = createRuntime();
     peershare({
@@ -338,6 +348,7 @@ export function GuestApp({ config }: { config: PeerShareConfig }) {
       <RememberInvitation link={link} />
       <GuestScreen
         link={link}
+        linkBroken={linkBroken}
         sharerName={sharerName}
         frameFor={frameFor}
         detected={detected}

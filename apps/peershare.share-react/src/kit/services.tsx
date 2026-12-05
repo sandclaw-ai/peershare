@@ -22,9 +22,11 @@ import {
 } from "@statewalker/ui.view.shadcn";
 import {
   AlertTriangle,
+  ChevronRight,
   Cookie,
   Globe,
   Laptop,
+  Lightbulb,
   ListTree,
   MoreHorizontal,
   Pencil,
@@ -36,7 +38,7 @@ import {
   Trash2,
   Unplug,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   type DraftCheck,
   parseExtraTargets,
@@ -48,7 +50,7 @@ import {
   type Warning,
 } from "../views/model.js";
 import { HELP_URL, HelpTip } from "./help-tip.js";
-import { PatchSwitch } from "./patch-switch.js";
+import { PATCH_LABEL, PatchSwitch } from "./patch-switch.js";
 import {
   Alert,
   AlertDescription,
@@ -63,6 +65,7 @@ import {
 } from "./primitives.js";
 import { RequestLogsDialog } from "./request-logs.js";
 import { HealthBadge, KindBadge } from "./status.js";
+import { Fact, TechnicalDetails } from "./technical-details.js";
 
 /** The page's own origin: what a Direct service must allow (CORS). */
 const PAGE_ORIGIN = "https://peershare.sandclaw.ai";
@@ -179,10 +182,9 @@ function WarningNote({ warning, kind }: { warning: Warning; kind: Service["kind"
         <AlertTitle>It installs a service worker, which won't run for guests</AlertTitle>
         <AlertDescription>
           <p>
-            Its page registers a service worker (for offline use, caching or an in-browser demo).
-            Your guests' browsers can't install it through PeerShare, so whatever needs it fails for
-            them. The rest of the app works. If it does not start for guests, edit the service and
-            turn on "Pretend its service worker is installed".
+            Whatever needs it (offline use, caching) fails for guests; the rest works. If the app
+            does not start for guests, edit the service and turn on "Pretend its service worker is
+            installed" under More options.
           </p>
         </AlertDescription>
       </Alert>
@@ -268,6 +270,8 @@ export interface ServiceCardProps {
   onToggle?: (enabled: boolean) => void;
   onProbe?: () => void;
   onEdit?: () => void;
+  /** Turns "Fix logins and links" on: the Sharer's own click on the recommendation. */
+  onEnablePatch?: () => void;
   onMakeDefault?: () => void;
   onRemove?: () => void;
   /** This share's request list (`GetTraffic`); with it the "…" menu offers "Show request logs". */
@@ -280,6 +284,7 @@ export function ServiceCard({
   onToggle,
   onProbe,
   onEdit,
+  onEnablePatch,
   onMakeDefault,
   onRemove,
   traffic,
@@ -287,6 +292,21 @@ export function ServiceCard({
 }: ServiceCardProps) {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
+  const hintKey = `peershare.hint.patch.${service.id}`;
+  const [hintDismissed, setHintDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(hintKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  // Another address, and the fix is off: said once, on the card, so that closing the form
+  // does not hide it. Only a recommendation: the Sharer decides.
+  const recommendPatch =
+    (service.extraTargets?.length ?? 0) > 0 &&
+    service.patch !== true &&
+    service.enabled &&
+    !hintDismissed;
   return (
     <Card className={cn("grid gap-3 p-4", !service.enabled && "bg-muted/30")}>
       <div className="flex items-start gap-3">
@@ -346,6 +366,37 @@ export function ServiceCard({
           </DropdownMenu>
         </div>
       </div>
+      {recommendPatch && (
+        <Alert variant="warning">
+          <Lightbulb />
+          <AlertTitle>Recommended: turn on "{PATCH_LABEL}"</AlertTitle>
+          <AlertDescription>
+            <p>
+              This app has more than one address, and a login or a redirect between them usually
+              needs it. Without it, guests may be sent to a page they cannot reach.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={onEnablePatch}>
+                Turn it on
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setHintDismissed(true);
+                  try {
+                    localStorage.setItem(hintKey, "1");
+                  } catch {
+                    // Not kept in this browser: it shows again next time.
+                  }
+                }}
+              >
+                Not now
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      )}
       <Advice service={service} />
       {(service.health === "down" || service.health === "slow") && (
         <div>
@@ -405,30 +456,17 @@ export interface ServiceFormProps {
   /** The service being edited. */
   self?: Service;
   submitText?: string;
-  /** A service to try PeerShare with, offered as a link that fills the form in. */
-  example?: ServiceDraft;
   onSubmit: (draft: ServiceDraft, kind: UpstreamKind) => void;
   onCancel?: () => void;
 }
 
 const emptyDraft: ServiceDraft = { name: "", target: "", isDefault: false };
 
-/**
- * PeerShare's example site: a small static site published for trying PeerShare out. It allows
- * PeerShare's page (CORS), so it is shared directly, without the local proxy.
- */
-export const EXAMPLE_SERVICE: ServiceDraft = {
-  name: "Example site",
-  target: "https://peershare-demo.sandclaw.ai/",
-  isDefault: true,
-};
-
 export function ServiceForm({
   initial = emptyDraft,
   services,
   self,
   submitText = "Share service",
-  example,
   onSubmit,
   onCancel,
 }: ServiceFormProps) {
@@ -443,6 +481,17 @@ export function ServiceForm({
     self?.isDefault === true && !draft.isDefault
       ? services.find((s) => s.id !== self.id)?.name
       : undefined;
+  // "More options" starts open when the service already uses any of it (editing).
+  const [moreOpen, setMoreOpen] = useState(
+    () =>
+      (initial.extraTargets?.length ?? 0) > 0 ||
+      (initial.bookmarks?.length ?? 0) > 0 ||
+      initial.patch === true ||
+      initial.stubServiceWorker === true ||
+      initial.allowFraming === true ||
+      initial.anyUrl === true ||
+      (initial.launch ?? "") !== "",
+  );
   const [submitted, setSubmitted] = useState<DraftCheck>();
   // What the address alone says, while typing: the kind, or nothing yet.
   const live = draft.target.trim() === "" ? undefined : validateDraft({ ...draft, name: "x" }, []);
@@ -486,28 +535,10 @@ export function ServiceForm({
           );
       }}
     >
-      {example != null && (
-        <p className="bg-muted/50 text-muted-foreground flex flex-wrap items-center gap-x-1 rounded-md px-3 py-2 text-sm">
-          Just trying PeerShare?
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto px-0 py-0"
-            onClick={() => {
-              setSubmitted(undefined);
-              setDraft(example);
-            }}
-          >
-            Fill in the example site
-          </Button>
-        </p>
-      )}
       <div className="grid gap-0.5">
         <h3 className="text-sm font-semibold">What you share</h3>
         <p className="text-muted-foreground text-xs">
-          The addresses your guests can reach through your computer. This is the boundary: a guest
-          cannot reach anything that is not listed here, whatever their browser does.
+          Your guests can reach only what is listed here, whatever their browser does.
         </p>
       </div>
       <div className="grid gap-1.5">
@@ -554,191 +585,178 @@ export function ServiceForm({
           </p>
         ) : (
           <p className="text-muted-foreground text-xs">
-            A local address like http://localhost:3000 or http://app.localhost, or a remote https://
-            address.
+            A local address like http://localhost:3000, or a remote https:// address.
           </p>
         )}
       </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="service-others">Other addresses of this app (optional)</Label>
-        <textarea
-          id="service-others"
-          rows={2}
-          value={extraText}
-          placeholder="http://auth.shop.localhost"
-          className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-[3px]"
-          aria-invalid={others.invalid.length > 0}
-          onChange={(e) => setExtraText(e.target.value)}
-        />
-        <p
-          className={cn(
-            "text-xs",
-            others.invalid.length > 0 ? "text-destructive" : "text-muted-foreground",
-          )}
-        >
-          {others.invalid.length > 0
-            ? `Not an address reached the same way as the first: ${others.invalid.join(", ")}`
-            : "Where the app sends its pages, e.g. a login host. One per line. Guests open each in its own page, and the app's redirects between them work."}
-        </p>
-      </div>
-      <Label className="flex items-center justify-between gap-3 rounded-lg border p-3 font-normal">
-        <span className="grid gap-0.5">
-          <span className="text-sm font-medium">Default service</span>
-          <span className="text-muted-foreground text-xs">
-            {onlyOne
-              ? "Guests see it first. Your only service is always the default."
-              : handedTo != null
-                ? `Turned off, ${handedTo} becomes the default.`
-                : "Guests see it first. Only one service is the default."}
-          </span>
-        </span>
-        <Switch
-          checked={onlyOne || draft.isDefault}
-          disabled={onlyOne}
-          onCheckedChange={(on) => setDraft({ ...draft, isDefault: on })}
-        />
-      </Label>
-      <Label
-        className={cn(
-          "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
-          draft.anyUrl === true && "border-warning/50 bg-warning/5",
-        )}
+      <MoreOptions
+        open={moreOpen || others.invalid.length > 0 || pages.invalid.length > 0}
+        onOpenChange={setMoreOpen}
       >
-        <span className="grid gap-1.5">
-          <Badge className="bg-destructive w-fit text-white">ADVANCED</Badge>
-          <span className="text-sm font-medium">Any URL, through the browser extension</span>
-          <span className="text-muted-foreground text-xs">
-            Shares any web address, also a public website that doesn't allow calls from PeerShare.
-            Your browser extension fetches it for your guests, from your computer and your internet
-            connection, but without your cookies or logins. Works only with the PeerShare browser
-            extension, and only after you turn on “Allow any website” in its popup. No live
-            connections (WebSockets).
-          </span>
-        </span>
-        <Switch
-          checked={draft.anyUrl === true}
-          onCheckedChange={(on) => setDraft({ ...draft, anyUrl: on })}
-        />
-      </Label>
-      <div className="mt-2 grid gap-0.5 border-t pt-4">
-        <h3 className="text-sm font-semibold">House rules</h3>
-        <p className="text-muted-foreground text-xs">
-          How you intend this service to be used. Your guests' PeerShare follows them by default,
-          but they are requests, not protection: a guest's browser can always ignore them. What you
-          share above is what is protected.
-        </p>
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="service-bookmarks">Bookmarks (optional)</Label>
-        <textarea
-          id="service-bookmarks"
-          rows={3}
-          value={bookmarkText}
-          placeholder="Orders | /account/orders"
-          className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-[3px]"
-          aria-invalid={pages.invalid.length > 0}
-          onChange={(e) => setBookmarkText(e.target.value)}
-        />
-        <p
-          className={cn(
-            "text-xs",
-            pages.invalid.length > 0 ? "text-destructive" : "text-muted-foreground",
-          )}
-        >
-          {pages.invalid.length > 0
-            ? `Not an address of this service: ${pages.invalid.join(", ")}`
-            : "Pages your guests can open with one click. One per line: Label | path or full URL."}
-        </p>
-      </div>
-      {pages.bookmarks.length > 0 && (
         <div className="grid gap-1.5">
-          <Label htmlFor="service-launch">Guests land on</Label>
-          <select
-            id="service-launch"
-            className="border-input h-9 w-full rounded-md border bg-transparent px-3 text-sm"
-            value={launchStillListed ? (draft.launch ?? "") : ""}
-            onChange={(e) => setDraft({ ...draft, launch: e.target.value })}
+          <Label htmlFor="service-others">Other addresses of this app (optional)</Label>
+          <textarea
+            id="service-others"
+            rows={2}
+            value={extraText}
+            placeholder="http://auth.shop.localhost"
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-[3px]"
+            aria-invalid={others.invalid.length > 0}
+            onChange={(e) => setExtraText(e.target.value)}
+          />
+          <p
+            className={cn(
+              "text-xs",
+              others.invalid.length > 0 ? "text-destructive" : "text-muted-foreground",
+            )}
           >
-            <option value="">The start page</option>
-            {pages.bookmarks.map((b) => (
-              <option key={`${b.label} ${b.path}`} value={b.path}>
-                {b.label} ({b.path})
-              </option>
-            ))}
-          </select>
-          <p className="text-muted-foreground text-xs">
-            The page a guest sees first when they open this service. They can go anywhere from
-            there.
+            {others.invalid.length > 0
+              ? `Not an address reached the same way as the first: ${others.invalid.join(", ")}`
+              : "Where the app sends its pages, e.g. a login host. One per line. Guests open each in its own page, and the app's redirects between them work."}
           </p>
         </div>
-      )}
-      <PatchSwitch
-        checked={draft.patch === true}
-        onChange={(on) => setDraft({ ...draft, patch: on })}
-      />
-      <Label
-        className={cn(
-          "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
-          draft.stubServiceWorker === true && "border-warning/50 bg-warning/5",
-        )}
-      >
-        <span className="grid gap-1.5">
-          <Badge className="bg-destructive w-fit text-white">ADVANCED</Badge>
-          <span className="text-sm font-medium">Pretend its service worker is installed</span>
-          <span className="text-muted-foreground text-xs">
-            A page cannot register a service worker of its own for guests. Most apps carry on
-            without. Some fail when it cannot be registered: turned on, the app is told its worker
-            is installed, and runs without it, so it caches nothing and works offline for no one.
-            Leave it off unless the app does not start for guests.
-          </span>
-        </span>
-        <Switch
-          checked={draft.stubServiceWorker === true}
-          onCheckedChange={(on) => setDraft({ ...draft, stubServiceWorker: on })}
+        <PatchSwitch
+          checked={draft.patch === true}
+          onChange={(on) => setDraft({ ...draft, patch: on })}
+          recommended={others.targets.length > 0}
         />
-      </Label>
-      <Label
-        className={cn(
-          "flex items-center justify-between gap-3 rounded-lg border p-3 font-normal",
-          draft.allowFraming === true && "border-warning/50 bg-warning/5",
-        )}
-      >
-        <span className="grid gap-1.5">
-          <Badge className="bg-destructive w-fit text-white">RISKY</Badge>
-          <span className="text-sm font-medium">Show it even if it forbids embedding</span>
-          <span className="text-muted-foreground text-xs">
-            Some apps don't allow other websites to show them inside their own page. The rule
-            protects the app's users from a trick: a hostile site hides the app under fake buttons,
-            so a click meant for the fake button really lands on something like "Delete" or
-            "Approve". Your guests see every app through the PeerShare page, so an app with this
-            rule shows them only an error. On, PeerShare lifts the rule for your guests, so they can
-            see and use the app. You use the app as before. Turn it on only for apps where an
-            unintended click by a guest can't do real harm, or for guests you trust. The rule
-            protects the people who use the app, not you, and whether it is kept is in the end their
-            browser's choice: this switch says what you intend, no more.
-          </span>
-          <span className="text-muted-foreground text-xs">
-            <span className="text-foreground font-medium">Technical:</span> removes the{" "}
-            <code>X-Frame-Options</code> header and the CSP <code>frame-ancestors</code> directive
-            from the responses, in your guest's browser (the rest of the CSP stays). The guest's
-            copy then runs framable only by pages on sandclaw.ai, the session shell's own
-            frame-ancestors. What remains: a compromised sandclaw.ai page could clickjack a guest,
-            acting with that guest's own session; your cookies are never involved.{" "}
-            <a
-              className="underline"
-              href={`${HELP_URL}security#framing`}
-              target="_blank"
-              rel="noreferrer"
+        <div className="grid gap-1.5">
+          <Label htmlFor="service-bookmarks">Bookmarks (optional)</Label>
+          <textarea
+            id="service-bookmarks"
+            rows={3}
+            value={bookmarkText}
+            placeholder="Orders | /account/orders"
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-[3px]"
+            aria-invalid={pages.invalid.length > 0}
+            onChange={(e) => setBookmarkText(e.target.value)}
+          />
+          <p
+            className={cn(
+              "text-xs",
+              pages.invalid.length > 0 ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {pages.invalid.length > 0
+              ? `Not an address of this service: ${pages.invalid.join(", ")}`
+              : "Pages your guests can open with one click. One per line: Label | path or full URL."}
+          </p>
+        </div>
+        {pages.bookmarks.length > 0 && (
+          <div className="grid gap-1.5">
+            <Label htmlFor="service-launch">Guests land on</Label>
+            <select
+              id="service-launch"
+              className="border-input h-9 w-full rounded-md border bg-transparent px-3 text-sm"
+              value={launchStillListed ? (draft.launch ?? "") : ""}
+              onChange={(e) => setDraft({ ...draft, launch: e.target.value })}
             >
-              What this risks
-            </a>
+              <option value="">The start page</option>
+              {pages.bookmarks.map((b) => (
+                <option key={`${b.label} ${b.path}`} value={b.path}>
+                  {b.label} ({b.path})
+                </option>
+              ))}
+            </select>
+            <p className="text-muted-foreground text-xs">
+              The page a guest sees first when they open this service. They can go anywhere from
+              there.
+            </p>
+          </div>
+        )}
+        <Label className="flex items-center justify-between gap-3 rounded-lg border p-3 font-normal">
+          <span className="grid gap-0.5">
+            <span className="text-sm font-medium">Default service</span>
+            <span className="text-muted-foreground text-xs">
+              {onlyOne
+                ? "Guests see it first. Your only service is always the default."
+                : handedTo != null
+                  ? `Turned off, ${handedTo} becomes the default.`
+                  : "Guests see it first. Only one service is the default."}
+            </span>
           </span>
-        </span>
-        <Switch
+          <Switch
+            checked={onlyOne || draft.isDefault}
+            disabled={onlyOne}
+            onCheckedChange={(on) => setDraft({ ...draft, isDefault: on })}
+          />
+        </Label>
+        <OptionSwitch
+          label="Any URL, through the browser extension"
+          checked={draft.anyUrl === true}
+          onChange={(on) => setDraft({ ...draft, anyUrl: on })}
+          technical={
+            <>
+              <Fact title="What happens.">
+                The PeerShare browser extension fetches the address for your guests, from your
+                computer and your internet connection, without your cookies or logins.
+              </Fact>
+              <Fact title="Needs.">
+                The extension, with "Allow any website" turned on in its popup. No live connections
+                (WebSockets).
+              </Fact>
+            </>
+          }
+        >
+          Shares any web address, also a public website that doesn't allow calls from PeerShare.
+          Your browser extension fetches it for your guests.
+        </OptionSwitch>
+        <OptionSwitch
+          label="Pretend its service worker is installed"
+          checked={draft.stubServiceWorker === true}
+          onChange={(on) => setDraft({ ...draft, stubServiceWorker: on })}
+          technical={
+            <>
+              <Fact title="What happens.">
+                A page cannot register a service worker of its own for guests. With this on, the
+                page's <code>navigator.serviceWorker.register</code> is answered as if it worked (a
+                script, <code>/_shell/sw-stub.js</code>, in your guest's browser), and the app runs
+                without it.
+              </Fact>
+              <Fact title="Cost.">
+                The app caches nothing and works offline for no one. It does not change what the app
+                sends or receives.
+              </Fact>
+            </>
+          }
+        >
+          Turn it on only if the app does not start for guests because it needs its service worker.
+          Most apps carry on without one.
+        </OptionSwitch>
+        <OptionSwitch
+          label="Show it even if it forbids embedding"
+          badge="RISKY"
           checked={draft.allowFraming === true}
-          onCheckedChange={(on) => setDraft({ ...draft, allowFraming: on })}
-        />
-      </Label>
+          onChange={(on) => setDraft({ ...draft, allowFraming: on })}
+          technical={
+            <>
+              <Fact title="What happens.">
+                Your guest's browser removes the <code>X-Frame-Options</code> header and the CSP{" "}
+                <code>frame-ancestors</code> directive from the app's answers (the session's worker
+                does it; the rest of the CSP stays). The guest's copy is then framable only by pages
+                on sandclaw.ai, the session shell's own <code>frame-ancestors</code>.
+              </Fact>
+              <Fact title="Risk.">
+                A compromised sandclaw.ai page could frame a guest's copy and clickjack that guest,
+                acting with the guest's own session. Your cookies are never involved.{" "}
+                <a
+                  className="underline"
+                  href={`${HELP_URL}security#framing`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  What this risks
+                </a>
+              </Fact>
+            </>
+          }
+        >
+          Some apps forbid being shown inside another page, to protect their users from
+          clickjacking, so guests see an error. On, PeerShare lifts that rule for your guests. Turn
+          it on only for apps where an unintended click by a guest can't do real harm, or for guests
+          you trust.
+        </OptionSwitch>
+      </MoreOptions>
       <div className="flex flex-wrap justify-end gap-2">
         {onCancel != null && (
           <Button type="button" variant="ghost" onClick={onCancel}>
@@ -750,6 +768,74 @@ export function ServiceForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** The form's rarely needed part, closed until asked for. */
+function MoreOptions({
+  open,
+  onOpenChange,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid gap-4 border-t pt-3">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => onOpenChange(!open)}
+        className="hover:bg-muted/50 focus-visible:ring-ring/50 -mx-2 flex items-center gap-2 rounded-md px-2 py-1.5 text-left focus-visible:ring-[3px] focus-visible:outline-none"
+      >
+        <ChevronRight className={cn("size-4 shrink-0 transition-transform", open && "rotate-90")} />
+        <span className="grid">
+          <span className="text-sm font-semibold">More options</span>
+          <span className="text-muted-foreground text-xs">
+            Other addresses, bookmarks, and fixes for logins and embedding
+          </span>
+        </span>
+      </button>
+      {open && <div className="grid gap-4">{children}</div>}
+    </div>
+  );
+}
+
+/** A switch with a plain explanation and, under "Technical details", what it does exactly. */
+function OptionSwitch({
+  label,
+  badge,
+  checked,
+  onChange,
+  technical,
+  children,
+}: {
+  label: string;
+  badge?: string;
+  checked: boolean;
+  onChange: (on: boolean) => void;
+  technical: ReactNode;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div
+      className={cn(
+        "flex items-start justify-between gap-3 rounded-lg border p-3",
+        checked && "border-warning/50 bg-warning/5",
+      )}
+    >
+      <div className="grid gap-1.5">
+        <Label htmlFor={id} className="grid gap-1.5 font-normal">
+          {badge != null && <Badge variant="warning">{badge}</Badge>}
+          <span className="text-sm font-medium">{label}</span>
+          <span className="text-muted-foreground text-xs">{children}</span>
+        </Label>
+        <TechnicalDetails>{technical}</TechnicalDetails>
+      </div>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+    </div>
   );
 }
 
